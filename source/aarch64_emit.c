@@ -3807,6 +3807,15 @@ static int peep_slot(uint32_t w, unsigned *slot, int *load) {
     return *slot < PEEP_SLOTS;
 }
 
+/* Fact loops run for nearly every word of every pass; GCC keeps the obvious
+ * spellings scalar and branchy, so they are written four facts at a time. */
+typedef uint32_t PeepFour __attribute__((vector_size(16)));
+static inline PeepFour peep_four(const uint32_t *from) {
+    PeepFour v;
+    __builtin_memcpy(&v, from, sizeof v);
+    return v;
+}
+
 static void peep_transfer(const Peep *p, size_t at, uint32_t *fact) {
     const uint32_t w = p->w[at];
     const PeepInsn *i = &p->i[at];
@@ -3841,10 +3850,12 @@ static void peep_transfer(const Peep *p, size_t at, uint32_t *fact) {
         fact[r] = 0;
         if (!(fact[p->facts] >> r & 1u)) continue;
         fact[p->facts] &= ~(UINT32_C(1) << r);
-        /* Written so that the compiler compares several facts at once. */
         const uint32_t copy = FACT_COPY | r, word_copy = FACT_WCOPY | r;
-        for (unsigned k = 0; k < p->facts; ++k)
-            fact[k] = fact[k] == copy || fact[k] == word_copy ? 0 : fact[k];
+        for (unsigned k = 0; k < p->facts; k += 4) {
+            PeepFour v = peep_four(fact + k);
+            v &= (PeepFour)((v != copy) & (v != word_copy));
+            __builtin_memcpy(fact + k, &v, sizeof v);
+        }
     }
     if (to < 31 && made && !(made & (FACT_COPY | FACT_WCOPY) && (made & 31u) == to)) {
         fact[to] = made;
@@ -3855,8 +3866,11 @@ static void peep_transfer(const Peep *p, size_t at, uint32_t *fact) {
     if (!spill && to < 31 && made & FACT_COPY && guest_home_mask >> to & 1u &&
         !(guest_home_mask >> (made & 31u) & 1u)) {
         const uint32_t scratch = made;
-        for (unsigned k = 0; k < p->facts; ++k)
-            fact[k] = fact[k] == scratch ? FACT_COPY | to : fact[k];
+        for (unsigned k = 0; k < p->facts; k += 4) {
+            PeepFour v = peep_four(fact + k);
+            v ^= (PeepFour)(v == scratch) & (scratch ^ (FACT_COPY | to));
+            __builtin_memcpy(fact + k, &v, sizeof v);
+        }
         fact[scratch & 31u] = FACT_COPY | to;
         fact[to] = 0;
         fact[p->facts] |= UINT32_C(1) << to;
@@ -3923,13 +3937,14 @@ static int peep_meet(uint32_t *join, uint8_t *reached, const uint32_t *fact, uns
         memcpy(join, fact, (facts + 1u) * sizeof fact[0]);
         return 1;
     }
-    int changed = 0;
-    for (unsigned f = 0; f < facts; ++f)
-        if (join[f] && join[f] != fact[f]) {
-            join[f] = 0;
-            changed = 1;
-        }
-    return changed;
+    PeepFour changed = {0, 0, 0, 0};
+    for (unsigned f = 0; f < facts; f += 4) {
+        const PeepFour before = peep_four(join + f);
+        const PeepFour kept = before & (PeepFour)(before == peep_four(fact + f));
+        changed |= before ^ kept;
+        __builtin_memcpy(join + f, &kept, sizeof kept);
+    }
+    return (changed[0] | changed[1] | changed[2] | changed[3]) != 0;
 }
 
 static void peep_propagate(Peep *p) {
@@ -3953,10 +3968,14 @@ static void peep_propagate(Peep *p) {
         if (peep_slot(p->w[at], &slot, &load) && slot >= used) used = slot + 1u;
     }
     p->facts = (31u + used + 7u) & ~7u; /* whole vectors in the loops below */
-    for (int rewrite = 0, changed = 1; rewrite < 2;) {
-        if (!changed) rewrite = 1;
-        changed = 0;
-        int running = 1;
+    int back = 0;
+    for (size_t at = 0; at < words; ++at) back |= p->label[at] & PEEP_BACK;
+    /* The rewrite is worked out alongside the analysis and applied by the first
+     * pass whose joins no branch back changes. With a branch back the first pass
+     * practically never is that one, so it only analyses. */
+    uint32_t next[PEEP_MAX];
+    for (int rewrite = !back, done = 0; !done; rewrite = 1) {
+        int changed = 0, running = 1;
         memset(fact, 0, (p->facts + 1u) * sizeof fact[0]);
         for (size_t at = 0; at < words; ++at) {
             if (p->label[at]) {
@@ -3965,27 +3984,22 @@ static void peep_propagate(Peep *p) {
                 running = reached[number[at]];
                 if (running) memcpy(fact, in, (p->facts + 1u) * sizeof fact[0]);
             }
+            next[at] = p->w[at];
             if (!running) continue;
-            const PeepInsn before = p->i[at];
-            if (rewrite && at) {
-                const uint32_t w = peep_rewrite(p, at, fact);
-                if (w != p->w[at]) {
-                    peep_transfer(p, at, fact);
-                    peep_set(p, at, w);
-                } else
-                    peep_transfer(p, at, fact);
-            } else
-                peep_transfer(p, at, fact);
-            if (peep_flows(before.branch) && p->target[at] < words) {
+            if (rewrite && at) next[at] = peep_rewrite(p, at, fact);
+            peep_transfer(p, at, fact);
+            if (peep_flows(p->i[at].branch) && p->target[at] < words) {
                 const unsigned to = number[p->target[at]];
                 /* Only a branch back undoes what this pass already assumed. */
                 if (peep_meet(join[to], &reached[to], fact, p->facts) && p->target[at] <= at)
                     changed = 1;
             }
-            if (!before.falls) running = 0;
+            if (!p->i[at].falls) running = 0;
         }
-        if (rewrite) rewrite = 2;
+        done = rewrite && !changed;
     }
+    for (size_t at = 1; at < words; ++at)
+        if (next[at] != p->w[at]) peep_set(p, at, next[at]);
     /* A slot nobody loads any more need not be stored. */
     uint64_t loaded[(PEEP_SLOTS + 63) / 64] = {0};
     for (size_t at = 1; at < words; ++at) {
