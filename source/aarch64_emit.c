@@ -976,19 +976,20 @@ static int offset_sum(Offset *out, uint32_t root, int64_t add) {
 }
 
 static void plan_access_groups(const UsirProgram *program, MachinePlan *plan) {
-    /* Most blocks have nothing to group, and translation time counts: look first
-     * for two accesses of one kind with no other between them, and for where the
-     * last access is. */
+    /* Most blocks have little to group, and translation time counts: look first
+     * for three accesses of one kind with no other between them (two is not worth
+     * the pass), and for where the last access is. */
     size_t end = 0;
-    int pairs = 0;
-    for (size_t index = 0, previous = 0; index < program->instruction_count; ++index) {
+    int worth = 0;
+    for (size_t index = 0, previous = 0, run = 0; index < program->instruction_count; ++index) {
         const unsigned op = program->instructions[index].opcode;
         if (op != USIR_OP_GUEST_LOAD && op != USIR_OP_GUEST_STORE) continue;
-        pairs |= op == previous;
+        run = op == previous ? run + 1 : 1;
+        worth |= run >= 3;
         previous = op;
         end = index + 1;
     }
-    if (!pairs) return;
+    if (!worth) return;
     Offset value[SKR_AARCH64_MACHINE_MAX_SSA_VALUES + 1];
     Offset held[32];
     uint32_t fresh = SKR_AARCH64_MACHINE_MAX_SSA_VALUES;

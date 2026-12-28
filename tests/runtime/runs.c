@@ -140,14 +140,15 @@ int main(void) {
     static const uint8_t patch[] = {
         0x48, 0x8d, 0x05, 0x00, 0x00, 0x00, 0x00, /* lea rax,[rip+0] : rax = code+7 */
         0x48, 0x89, 0xb8, 0x4c, 0xff, 0xff, 0xff, /* mov [rax-180],rdi (data below) */
-        0x89, 0x70, 0x0b,                         /* mov [rax+11],esi: the immediate */
-        0xb8, 0x01, 0x00, 0x00, 0x00,             /* mov eax,imm32 at code+15 */
+        0x48, 0x89, 0x78, 0x9c,                   /* mov [rax-100],rdi (data below) */
+        0x89, 0x70, 0x0f,                         /* mov [rax+15],esi: the immediate */
+        0xb8, 0x01, 0x00, 0x00, 0x00,             /* mov eax,imm32 at code+21 */
         0xc3,                                     /* ret */
     };
     memcpy(code + 512, patch, sizeof patch);
     uint32_t (*run)(uint64_t, uint32_t) = (uint32_t(*)(uint64_t, uint32_t))(code + 512);
     for (uint32_t k = 0; k < 200; ++k) mix(run(k, 1000 + k % 3 * k));
-    for (int k = 0; k < 512 + 24; k += 8) mix(*(uint64_t *)(code + k));
+    for (int k = 0; k < 512 + 32; k += 8) mix(*(uint64_t *)(code + k));
     printf("patched %016llx\n", (unsigned long long)digest);
     return 0;
 }
