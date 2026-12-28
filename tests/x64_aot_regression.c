@@ -28,7 +28,7 @@ static void check_deterministic_artifact(void) {
         1, 0, 0, 0, 1, 0, 0, 0,          /* format and stateful AAPCS64 ABI */
         2, 0, 0, 0, 4, 0, 0, 0,          /* AMD64 and AArch64 IDs */
         3, 0x10, 0, 0x40, 1, 0, 0, 0,   /* full guest PC */
-        14, 0, 0, 0, 100, 0, 0, 0,       /* exact source and native sizes */
+        14, 0, 0, 0, 104, 0, 0, 0,       /* exact source and native sizes */
         3, 0, 0, 0, 0, 0, 0, 0           /* guest instructions and reserved */
     };
     uint8_t artifact[256], again[256];
@@ -37,7 +37,7 @@ static void check_deterministic_artifact(void) {
     size_t size = 0, written = 0;
     assert(skr_x64_aot_build(guest, sizeof guest, guest_pc, NULL, 0, &size) ==
            SKR_X64_AOT_OK);
-    assert(size == 164);
+    assert(size == 168);
     assert(skr_x64_aot_build(guest, sizeof guest, guest_pc, artifact, size - 1,
                              &written) == SKR_X64_AOT_OUTPUT_TOO_SMALL);
     assert(written == size && !memcmp(artifact, again, sizeof artifact));
@@ -47,7 +47,7 @@ static void check_deterministic_artifact(void) {
     assert(!memcmp(artifact, header, sizeof header));
     assert(!memcmp(artifact + sizeof header, guest, 14));
     assert(!artifact[62] && !artifact[63]);
-    assert(checksum(artifact, size) == UINT64_C(0x8105e618ad5f467f));
+    assert(checksum(artifact, size) == UINT64_C(0xbba865c4b7cf3ff1));
 
     /* A caller may omit bytes that appear after the terminator. */
     assert(skr_x64_aot_build(guest, 14, guest_pc, again, sizeof again, &written) ==

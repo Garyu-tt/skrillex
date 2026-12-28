@@ -445,8 +445,8 @@ static void stateful_lift_fixture(void) {
     };
     /* Each value lives once, so all three take x3 in turn. */
     static const uint32_t expected[] = {
-        UINT32_C(0xaa0003f1), UINT32_C(0xf900963f),
-        UINT32_C(0xd10083ff),
+        UINT32_C(0xaa0003f1), UINT32_C(0xb9012e3f),
+        UINT32_C(0xb9012a3f), UINT32_C(0xd10083ff),
         UINT32_C(0x528acf09), UINT32_C(0x72a24689),
         UINT32_C(0xaa0903e3), UINT32_C(0xaa0303e9),
         UINT32_C(0xf9000229), UINT32_C(0xb9400229),

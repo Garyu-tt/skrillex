@@ -149,9 +149,14 @@ static uint64_t xmm_store_guarded(const UsirInstruction *instruction) {
 
 /* A constant is a movz or a movn of the first halfword that differs from the
  * background (all zeros or all ones), then a movk for each further one. */
-static size_t constant_code(uint64_t value, unsigned bits, unsigned destination,
+static inline __attribute__((always_inline)) size_t constant_code(uint64_t value, unsigned bits, unsigned destination,
                             uint32_t words[4]) {
     if (bits == 32) value &= UINT32_MAX;
+    if (!(value >> 16)) { /* most constants */
+        words[0] = (bits == 64 ? UINT32_C(0xd2800000) : UINT32_C(0x52800000)) |
+                   (uint32_t)value << 5 | destination;
+        return 1;
+    }
     unsigned zeros = 0, ones = 0;
     for (unsigned shift = 0; shift < bits; shift += 16) {
         const uint32_t part = (uint32_t)(value >> shift) & 0xffffu;
@@ -884,7 +889,7 @@ static SkrAarch64EmitStatus preflight_machine(
     /* With static registers the trampoline reserves the slots once. */
     plan->frame_size = AARCH64_STATIC_REGS ? 0 : (program->value_count * 8 + 15) & ~(size_t)15;
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
-    size_t words = 2 + plan->adjust_words;
+    size_t words = 3 + plan->adjust_words;
 #if AARCH64_LAZY_FLAGS
     plan->lazy = lazy_block(plan);
     if (plan->lazy < 0) {
@@ -1378,12 +1383,15 @@ static void emit_machine_prologue(uint8_t *output, size_t *offset, size_t *cold,
         emit_word(output, cold, branch_word(*cold, back));
     }
 #endif
-    _Static_assert(AARCH64_MACHINE_EXITED_OFFSET == AARCH64_MACHINE_EXCEPTION_OFFSET + 4 &&
-                       !(AARCH64_MACHINE_EXCEPTION_OFFSET % 8),
-                   "one doubleword holds exception and exited");
+    /* Two stores although one str xzr would do: on the Cortex-A57 the shorter
+     * block placed the loads and stores loops of memory benchmarks so that
+     * they ran 20% slower. */
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000), 31, 17,
-                                   AARCH64_MACHINE_EXCEPTION_OFFSET, 3));
+              memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
+                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
+                                   AARCH64_MACHINE_EXCEPTION_OFFSET, 2));
     emit_stack_adjust(output, offset, plan->frame_size, 1);
 }
 
