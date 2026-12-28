@@ -902,6 +902,10 @@ static void check_system_word_memory_sar(UsirProgram *program) {
        and must not leave partially emitted USIR values or instructions. */
     const uint8_t complete_sarw[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     for (size_t length = 1; length < sizeof complete_sarw; ++length) {
+        SkrX64SystemInstruction partial =
+            skr_x64_decode_system(complete_sarw, length, pc);
+        assert(partial.opcode == SKR_X64_SYSTEM_NONE && partial.incomplete &&
+               !partial.length);
         assert(skr_x64_lift_system_block(complete_sarw, length, pc, 1,
                                          program, &lift) == USIR_STATUS_UNSUPPORTED);
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
