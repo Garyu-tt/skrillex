@@ -328,6 +328,23 @@ static void check_bit_scan(UsirProgram *program) {
     check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
                         0, 0, 1, destination);
 
+    /* Deterministic mixed-bit patterns exercise both scan directions beyond
+     * one-hot and hand-picked masks without relying on compiler intrinsics. */
+    uint64_t pattern=UINT64_C(0x9e3779b97f4a7c15);
+    for (unsigned sample=0; sample<128; ++sample) {
+        pattern^=pattern<<7;
+        pattern^=pattern>>9;
+        pattern^=pattern<<8;
+        const uint64_t input=pattern|UINT64_C(1);
+        unsigned lowest=0, highest=63;
+        while (!(input & (UINT64_C(1)<<lowest))) ++lowest;
+        while (!(input & (UINT64_C(1)<<highest))) --highest;
+        check_bit_scan_case(program,bsf64,sizeof bsf64,1,0,64,
+                            input,lowest,0,destination);
+        check_bit_scan_case(program,bsr64,sizeof bsr64,8,2,64,
+                            input,highest,0,destination);
+    }
+
     static const uint8_t memory_bsf[] = {0x0f, 0xbc, 0x00};
     static const uint8_t memory_bsr[] = {0x0f, 0xbd, 0x00};
     assert(skr_x64_lift_block(memory_bsf, sizeof memory_bsf, 0,
