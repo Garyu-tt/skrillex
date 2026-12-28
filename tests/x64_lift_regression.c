@@ -896,7 +896,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(lift.bytes_consumed == sizeof r13_r12_scaled_sarw &&
            lift.memory_access.base_register == 13 &&
            lift.memory_access.index_register == 12 &&
-           lift.memory_access.scale == 4 &&
+           lift.memory_access.scale_shift == 2 &&
            lift.memory_access.displacement == 4 &&
            lift.memory_access.width == 2 &&
            lift.memory_access.is_read_modify_write &&
