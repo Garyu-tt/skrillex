@@ -1047,12 +1047,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                fault_machine.memory_base == before_fault_machine.memory_base);
         assert(!memcmp(before_fault, ram, sizeof ram));
 
-        /* Retry the same machine after restoring its accessible RAM extent. */
-        fault_machine.memory_size = sizeof ram;
+        /* Recover the same machine with a relocated backing allocation. */
+        uint8_t recovered_ram[sizeof ram];
+        memcpy(recovered_ram, ram, sizeof recovered_ram);
+        fault_machine.memory = recovered_ram;
+        fault_machine.memory_size = sizeof recovered_ram;
         assert(skr_x64_memory_address(&lift.memory_access, &fault_machine) == 32);
         assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_OK);
-        assert(ram[32] == 0x00 && ram[33] == 0xc0);
-        assert(ram[31] == 0xb7 && ram[34] == 0xb7);
+        assert(recovered_ram[32] == 0x00 && recovered_ram[33] == 0xc0);
+        assert(recovered_ram[31] == 0xb7 && recovered_ram[34] == 0xb7);
+        assert(!memcmp(ram, before_fault, sizeof ram));
         assert(fault_machine.registers[13] == 8 &&
                fault_machine.registers[12] == r12_all_scale_cases[sample].index_value);
         assert(fault_machine.flags & FLAG(DIRECTION));
