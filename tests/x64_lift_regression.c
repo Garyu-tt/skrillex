@@ -1049,10 +1049,11 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                fault_machine.memory_base == before_fault_machine.memory_base);
         assert(!memcmp(before_fault, ram, sizeof ram));
 
-        /* Retry the same machine after restoring its accessible RAM extent. */
-        fault_machine.memory_size = sizeof ram;
+        /* The exact minimum extent [0, 34) contains both operand bytes. */
+        fault_machine.memory_size = 34;
         assert(skr_x64_memory_address(&lift.memory_access, &fault_machine) == 32);
         assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_OK);
+        assert(fault_machine.next_pc == pc + sizeof encoded);
         assert(ram[32] == 0x00 && ram[33] == 0xc0);
         assert(ram[31] == 0xb7 && ram[34] == 0xb7);
         assert(fault_machine.registers[13] == 8 &&
