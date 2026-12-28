@@ -3551,6 +3551,7 @@ enum { PEEP_BACK = 2 };
 typedef struct Peep {
     uint32_t words;
     unsigned facts; /* registers and spill slots the forwarding pass tracks */
+    int vectors;    /* the block has XMM operations */
     uint32_t w[PEEP_MAX];
     PeepInsn i[PEEP_MAX];
     uint16_t target[PEEP_MAX];
@@ -4051,11 +4052,15 @@ static void peep_vectors(Peep *p) {
 }
 
 static int peep_load(Peep *p, const uint8_t *code, size_t words) {
+    const uint32_t xmm_base = memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                                   AARCH64_MACHINE_XMM_OFFSET, 3);
     p->words = (uint32_t)words;
+    p->vectors = 0;
     memset(p->label, 0, words + 1);
     for (size_t at = 0; at < words; ++at) {
         uint32_t w;
         memcpy(&w, code + at * 4, 4);
+        p->vectors |= w == xmm_base;
         peep_set(p, at, w);
         if (p->i[at].pinned) return 0;
         if (p->i[at].branch) {
@@ -4083,7 +4088,7 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     peep_dead(p);
     peep_conditions(p);
     peep_dead(p);
-    peep_vectors(p);
+    if (p->vectors) peep_vectors(p);
     uint16_t moved[PEEP_MAX + 1];
     size_t kept = 0;
     for (size_t at = 0; at < words; ++at) {
