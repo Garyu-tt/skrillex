@@ -1,0 +1,5283 @@
+{
+ "executed_total": 3740548810,
+ "stats": {
+  "windows": 250,
+  "skipped": 5,
+  "searched": 245,
+  "refuted": 3,
+  "proven": 56,
+  "seconds": 356.6
+ },
+ "rules": [
+  {
+   "original": [
+    "ubfm w1, w0, #0, #7",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "ubfm w2, w0, #0, #7"
+   ],
+   "live_out": [
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 6950945,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm x1, x0, #0, #7",
+    "mov x1, x1",
+    "ubfm w1, w1, #0, #7"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     1
+    ],
+    "critical_path": [
+     3,
+     1
+    ]
+   },
+   "executed": 3605381,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     11,
+     32,
+     1,
+     1,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm x1, x0, #0, #7",
+    "mov x1, x1",
+    "ubfm w1, w1, #0, #7",
+    "mov x0, x1"
+   ],
+   "replacement": [
+    "ubfm w0, w0, #0, #7"
+   ],
+   "live_out": [
+    "r0"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     4,
+     1
+    ],
+    "critical_path": [
+     4,
+     1
+    ]
+   },
+   "executed": 2180201,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     11,
+     32,
+     1,
+     1,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    0
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "movk x0, #0x4a, lsl #16",
+    "mov x0, x0"
+   ],
+   "replacement": [
+    "movk x0, #0x4a, lsl #16"
+   ],
+   "live_out": [
+    "r0"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 5570006,
+   "measured_cycles": null,
+   "_code": [
+    [
+     1,
+     64,
+     0,
+     0,
+     null,
+     0,
+     16,
+     74,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     1,
+     64,
+     0,
+     0,
+     null,
+     0,
+     16,
+     74,
+     0
+    ]
+   ],
+   "_live": [
+    0
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, x0",
+    "ubfm w0, w0, #0, #7",
+    "mov x1, x0"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     1
+    ],
+    "critical_path": [
+     3,
+     1
+    ]
+   },
+   "executed": 2421241,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     11,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm x1, x0, #0, #7",
+    "mov x1, x1"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 4408927,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "and w1, w0, w0",
+    "subs wzr, w1, #0x0"
+   ],
+   "replacement": [
+    "subs w1, w0, wzr"
+   ],
+   "live_out": [
+    "r1",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 4131211,
+   "measured_cycles": null,
+   "_code": [
+    [
+     6,
+     32,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     32,
+     31,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     5,
+     32,
+     1,
+     0,
+     31,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm w0, w0, #0, #0",
+    "eor w0, w0, #0x1",
+    "bfm x1, x0, #63, #0"
+   ],
+   "replacement": [
+    "add w0, w0, #0x1",
+    "bfm x1, x0, #63, #0"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.012
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     4,
+     3
+    ]
+   },
+   "executed": 4093455,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     8,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     63,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     63,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "subs wzr, w0, #0x30",
+    "csinc w1, wzr, wzr, ne",
+    "subs wzr, w0, #0x30"
+   ],
+   "replacement": [
+    "subs w1, w0, #0x30",
+    "csinc w1, wzr, w1, ne"
+   ],
+   "live_out": [
+    "r1",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     2,
+     2
+    ]
+   },
+   "executed": 3659558,
+   "measured_cycles": null,
+   "_code": [
+    [
+     5,
+     32,
+     31,
+     0,
+     null,
+     0,
+     0,
+     48,
+     0
+    ],
+    [
+     15,
+     32,
+     1,
+     31,
+     31,
+     0,
+     0,
+     0,
+     1
+    ],
+    [
+     5,
+     32,
+     31,
+     0,
+     null,
+     0,
+     0,
+     48,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     5,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     48,
+     0
+    ],
+    [
+     15,
+     32,
+     1,
+     31,
+     1,
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "_live": [
+    1,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, x0",
+    "ubfm w0, w0, #0, #7"
+   ],
+   "replacement": [
+    "ubfm w0, w0, #0, #7"
+   ],
+   "live_out": [
+    "r0"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3605381,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     11,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    0
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "and w0, w0, w0",
+    "subs wzr, w0, #0x0"
+   ],
+   "replacement": [
+    "subs w0, w0, wzr"
+   ],
+   "live_out": [
+    "r0",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3234438,
+   "measured_cycles": null,
+   "_code": [
+    [
+     6,
+     32,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     32,
+     31,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     5,
+     32,
+     0,
+     0,
+     31,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "and x1, x0, x0",
+    "subs xzr, x1, #0x0"
+   ],
+   "replacement": [
+    "subs x1, x0, xzr"
+   ],
+   "live_out": [
+    "r1",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3081633,
+   "measured_cycles": null,
+   "_code": [
+    [
+     6,
+     64,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     64,
+     31,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     5,
+     64,
+     1,
+     0,
+     31,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm x1, x0, #0, #7",
+    "and w1, w1, w1"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2862248,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     6,
+     32,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm x1, x0, #0, #7",
+    "and w1, w1, w1",
+    "subs wzr, w1, #0x0"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7",
+    "subs w1, w1, wzr"
+   ],
+   "live_out": [
+    "r1",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 2860149,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     6,
+     32,
+     1,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     32,
+     31,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     5,
+     32,
+     1,
+     1,
+     31,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0xffff",
+    "movk x0, #0xffff, lsl #16"
+   ],
+   "replacement": [
+    "mov w0, #0xffffffff"
+   ],
+   "live_out": [
+    "r0"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2735393,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     65535,
+     0
+    ],
+    [
+     1,
+     64,
+     0,
+     0,
+     null,
+     0,
+     16,
+     65535,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     4294967295,
+     0
+    ]
+   ],
+   "_live": [
+    0
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm w0, w0, #0, #7",
+    "mov x1, x0"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2421433,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w0, #0x0",
+    "bfm x1, x0, #0, #0"
+   ],
+   "replacement": [
+    "bfm x1, xzr, #0, #0"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 2407222,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     13,
+     64,
+     1,
+     31,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0xffffffffffffffc8",
+    "sub x2, x1, #0x38"
+   ],
+   "replacement": [
+    "sub x2, x1, #0x38"
+   ],
+   "live_out": [
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     1
+    ],
+    "critical_path": [
+     1,
+     1
+    ]
+   },
+   "executed": 2233872,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     18446744073709551560,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     56,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     56,
+     0
+    ]
+   ],
+   "_live": [
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0xffffffffffffffc8",
+    "sub x2, x1, #0x38",
+    "mov x0, x2"
+   ],
+   "replacement": [
+    "sub x0, x1, #0x38",
+    "sub x2, x1, #0x38"
+   ],
+   "live_out": [
+    "r0",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1872825,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     18446744073709551560,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     56,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     64,
+     0,
+     1,
+     null,
+     0,
+     0,
+     56,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     56,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w1, w0",
+    "and x2, x1, #0x3f",
+    "mov w1, w3"
+   ],
+   "replacement": [
+    "mov w1, w3",
+    "and w2, w0, #0x3f"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1829779,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     6,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     63,
+     0
+    ],
+    [
+     0,
+     32,
+     1,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     1,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     6,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     63,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, x0",
+    "sub w2, w0, w1",
+    "mov w3, #0x0"
+   ],
+   "replacement": [
+    "sub w2, w0, w1",
+    "mov w3, #0x0"
+   ],
+   "live_out": [
+    "r2",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1829779,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     32,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     32,
+     3,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     32,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     32,
+     3,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    2,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0xa080",
+    "movk x0, #0x4a, lsl #16",
+    "mov x0, x0"
+   ],
+   "replacement": [
+    "mov w0, #0xa080",
+    "movk w0, #0x4a, lsl #16"
+   ],
+   "live_out": [
+    "r0"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 1829775,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     41088,
+     0
+    ],
+    [
+     1,
+     64,
+     0,
+     0,
+     null,
+     0,
+     16,
+     74,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     41088,
+     0
+    ],
+    [
+     1,
+     32,
+     0,
+     0,
+     null,
+     0,
+     16,
+     74,
+     0
+    ]
+   ],
+   "_live": [
+    0
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm w1, w0, #0, #7",
+    "mov x2, x1",
+    "ubfm x3, x2, #0, #7"
+   ],
+   "replacement": [
+    "ubfm w2, w0, #0, #7",
+    "ubfm w3, w0, #0, #7"
+   ],
+   "live_out": [
+    "r2",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     3,
+     1
+    ]
+   },
+   "executed": 1814289,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     11,
+     64,
+     3,
+     2,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     11,
+     32,
+     3,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    2,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "bfm x1, x0, #60, #0",
+    "mov w0, #0x0",
+    "bfm x1, x0, #59, #0"
+   ],
+   "replacement": [
+    "bfm x1, x0, #60, #0",
+    "bfm x1, xzr, #59, #0"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     4,
+     4
+    ]
+   },
+   "executed": 1747186,
+   "measured_cycles": null,
+   "_code": [
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     60,
+     0,
+     0
+    ],
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     59,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     60,
+     0,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     31,
+     null,
+     0,
+     59,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w0, #0x0",
+    "bfm x1, x0, #59, #0",
+    "orr x2, x2, #0x3"
+   ],
+   "replacement": [
+    "bfm x1, xzr, #59, #0",
+    "orr x2, x2, #0x3"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 1747186,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     59,
+     0,
+     0
+    ],
+    [
+     7,
+     64,
+     2,
+     2,
+     null,
+     0,
+     0,
+     3,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     13,
+     64,
+     1,
+     31,
+     null,
+     0,
+     59,
+     0,
+     0
+    ],
+    [
+     7,
+     64,
+     2,
+     2,
+     null,
+     0,
+     0,
+     3,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0x5400",
+    "movk x0, #0x40, lsl #16",
+    "mov x1, x0"
+   ],
+   "replacement": [
+    "mov w0, #0x5400",
+    "add w1, w0, #0x400000"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 1611801,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     21504,
+     0
+    ],
+    [
+     1,
+     64,
+     0,
+     0,
+     null,
+     0,
+     16,
+     64,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     21504,
+     0
+    ],
+    [
+     2,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     4194304,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "sub x1, x0, #0x1",
+    "subs xzr, x1, #0x0",
+    "mov x0, x1"
+   ],
+   "replacement": [
+    "sub x0, x0, #0x1",
+    "subs x1, x0, xzr"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     2,
+     2
+    ]
+   },
+   "executed": 1611799,
+   "measured_cycles": null,
+   "_code": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     5,
+     64,
+     31,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     5,
+     64,
+     1,
+     0,
+     31,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w0, #0x0",
+    "subs wzr, w1, #0x0",
+    "csel w0, w2, w0, ne"
+   ],
+   "replacement": [
+    "adds w0, w1, wzr",
+    "csel w0, w0, w2, eq"
+   ],
+   "live_out": [
+    "r0"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     2
+    ],
+    "critical_path": [
+     2,
+     2
+    ]
+   },
+   "executed": 1574040,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     32,
+     31,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     14,
+     32,
+     0,
+     2,
+     0,
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "_replacement": [
+    [
+     4,
+     32,
+     0,
+     1,
+     31,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     14,
+     32,
+     0,
+     0,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "sub x1, x0, #0x8",
+    "mov x3, x2",
+    "mov x4, x1"
+   ],
+   "replacement": [
+    "sub x1, x0, #0x8",
+    "mov x3, x2",
+    "sub x4, x0, #0x8"
+   ],
+   "live_out": [
+    "r1",
+    "r3",
+    "r4"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.012
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 7576402,
+   "measured_cycles": null,
+   "_code": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     64,
+     4,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    3,
+    4
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x0, x0, #0x8",
+    "mov x2, x1",
+    "mov x3, x0"
+   ],
+   "replacement": [
+    "mov x2, x1",
+    "add x3, x0, #0x8",
+    "add x0, x0, #0x8"
+   ],
+   "live_out": [
+    "r0",
+    "r2",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 7355072,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     64,
+     3,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    2,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x2, x0, x1",
+    "mov x3, x2"
+   ],
+   "replacement": [
+    "add x2, x0, x1",
+    "add x3, x0, x1"
+   ],
+   "live_out": [
+    "r2",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.003
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 6188178,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     64,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     64,
+     3,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    2,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x1, x0",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "mov x1, x0",
+    "mov x2, x0"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 4073944,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm w1, w0, #0, #7",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7",
+    "ubfm w2, w0, #0, #7"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3771306,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     11,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "subs wzr, w0, #0x30",
+    "csinc w1, wzr, wzr, cs",
+    "orr w1, w1, w2"
+   ],
+   "replacement": [
+    "subs w1, w0, #0x30",
+    "orr w1, w2, #0x1",
+    "csel w1, w2, w1, cs"
+   ],
+   "live_out": [
+    "r1",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.01
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 3659558,
+   "measured_cycles": null,
+   "_code": [
+    [
+     5,
+     32,
+     31,
+     0,
+     null,
+     0,
+     0,
+     48,
+     0
+    ],
+    [
+     15,
+     32,
+     1,
+     31,
+     31,
+     0,
+     0,
+     0,
+     2
+    ],
+    [
+     7,
+     32,
+     1,
+     1,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     5,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     48,
+     0
+    ],
+    [
+     7,
+     32,
+     1,
+     2,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     14,
+     32,
+     1,
+     2,
+     1,
+     0,
+     0,
+     0,
+     2
+    ]
+   ],
+   "_live": [
+    1,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x1, x0",
+    "sub x0, x1, #0x8"
+   ],
+   "replacement": [
+    "mov x1, x0",
+    "sub x0, x0, #0x8"
+   ],
+   "live_out": [
+    "r0",
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3476294,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     64,
+     0,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x1, x0",
+    "sub x0, x1, #0x8",
+    "mov x3, x2"
+   ],
+   "replacement": [
+    "mov x1, x0",
+    "sub x0, x0, #0x8",
+    "mov x3, x2"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3476283,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     64,
+     0,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "ubfm w1, w0, #0, #7",
+    "mov x2, x1",
+    "mov x4, x3"
+   ],
+   "replacement": [
+    "ubfm w1, w0, #0, #7",
+    "ubfm w2, w0, #0, #7",
+    "mov x4, x3"
+   ],
+   "live_out": [
+    "r1",
+    "r2",
+    "r4"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3274905,
+   "measured_cycles": null,
+   "_code": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     11,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2,
+    4
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x1, x0",
+    "mov x3, x2",
+    "mov x4, x1"
+   ],
+   "replacement": [
+    "mov x1, x0",
+    "mov x3, x2",
+    "mov x4, x0"
+   ],
+   "live_out": [
+    "r1",
+    "r3",
+    "r4"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3198954,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    3,
+    4
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x0, x0, #0x8",
+    "mov x1, x0"
+   ],
+   "replacement": [
+    "add x1, x0, #0x8",
+    "add x0, x0, #0x8"
+   ],
+   "live_out": [
+    "r0",
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 3004035,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x0, x0, #0x8",
+    "mov x1, x0",
+    "mov x3, x2"
+   ],
+   "replacement": [
+    "add x1, x0, #0x8",
+    "add x0, x0, #0x8",
+    "mov x3, x2"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2945952,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     0,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "sub x1, x0, #0x8",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "sub x1, x0, #0x8",
+    "sub x2, x0, #0x8"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2584277,
+   "measured_cycles": null,
+   "_code": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w0, #0x8",
+    "add x1, x1, #0x8",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "mov w0, #0x8",
+    "add x2, x1, #0x8",
+    "add x1, x1, #0x8"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2444082,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     1,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     1,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "sub x1, x0, #0x38",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "sub x1, x0, #0x38",
+    "sub x2, x0, #0x38"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2372835,
+   "measured_cycles": null,
+   "_code": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     56,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     56,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     0,
+     null,
+     0,
+     0,
+     56,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x1, x0, #0x8",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "add x1, x0, #0x8",
+    "add x2, x0, #0x8"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2330438,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     2,
+     64,
+     2,
+     0,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x1, x0",
+    "add x3, x2, x0",
+    "mov x4, x3"
+   ],
+   "replacement": [
+    "mov x1, x0",
+    "add x3, x0, x2",
+    "add x4, x0, x2"
+   ],
+   "live_out": [
+    "r1",
+    "r3",
+    "r4"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2286599,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     64,
+     3,
+     2,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     64,
+     3,
+     0,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     64,
+     4,
+     0,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    3,
+    4
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x1, x0, #0x20",
+    "mov x2, x1"
+   ],
+   "replacement": [
+    "add x1, x0, #0x20",
+    "add x2, x0, #0x20"
+   ],
+   "live_out": [
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2263848,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     32,
+     0
+    ],
+    [
+     0,
+     64,
+     2,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     32,
+     0
+    ],
+    [
+     2,
+     64,
+     2,
+     0,
+     null,
+     0,
+     0,
+     32,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "add x2, x0, x1",
+    "mov x0, x2"
+   ],
+   "replacement": [
+    "add x2, x0, x1",
+    "add x0, x0, x1"
+   ],
+   "live_out": [
+    "r0",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     2,
+     2
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 2214048,
+   "measured_cycles": null,
+   "_code": [
+    [
+     2,
+     64,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     64,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     2,
+     64,
+     0,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "eor w0, w0, #0x1",
+    "bfm x1, x0, #63, #0",
+    "bfm x1, x2, #61, #0"
+   ],
+   "replacement": [
+    "add w0, w0, #0x1",
+    "bfm x1, x2, #61, #0",
+    "bfm x1, x0, #63, #0"
+   ],
+   "live_out": [
+    "r1"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     5,
+     4
+    ]
+   },
+   "executed": 2167213,
+   "measured_cycles": null,
+   "_code": [
+    [
+     8,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     63,
+     0,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     2,
+     null,
+     0,
+     61,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     2,
+     32,
+     0,
+     0,
+     null,
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     2,
+     null,
+     0,
+     61,
+     0,
+     0
+    ],
+    [
+     13,
+     64,
+     1,
+     0,
+     null,
+     0,
+     63,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    1
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w0, #0x0",
+    "eor w1, w1, w0",
+    "orr w3, w1, w2"
+   ],
+   "replacement": [
+    "mov w0, #0x0",
+    "mov w1, w1",
+    "orr w3, w1, w2"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 1971805,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     8,
+     32,
+     1,
+     1,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     7,
+     32,
+     3,
+     1,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     0,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     32,
+     1,
+     null,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     7,
+     32,
+     3,
+     1,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "and x1, x0, #0x3f",
+    "mov w0, w2",
+    "and x3, x0, #0x3f"
+   ],
+   "replacement": [
+    "and w1, w0, #0x3f",
+    "mov w0, w2",
+    "and w3, w2, #0x3f"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1829779,
+   "measured_cycles": null,
+   "_code": [
+    [
+     6,
+     64,
+     1,
+     0,
+     null,
+     0,
+     0,
+     63,
+     0
+    ],
+    [
+     0,
+     32,
+     0,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     6,
+     64,
+     3,
+     0,
+     null,
+     0,
+     0,
+     63,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     6,
+     32,
+     1,
+     0,
+     null,
+     0,
+     0,
+     63,
+     0
+    ],
+    [
+     0,
+     32,
+     0,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     6,
+     32,
+     3,
+     2,
+     null,
+     0,
+     0,
+     63,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov w1, w0",
+    "and x2, x1, #0x3f",
+    "subs wzr, w3, #0x30"
+   ],
+   "replacement": [
+    "mov w1, w0",
+    "subs w2, w3, #0x30",
+    "and w2, w0, #0x3f"
+   ],
+   "live_out": [
+    "r1",
+    "r2",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1829775,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     32,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     6,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     63,
+     0
+    ],
+    [
+     5,
+     32,
+     31,
+     3,
+     null,
+     0,
+     0,
+     48,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     32,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     32,
+     2,
+     3,
+     null,
+     0,
+     0,
+     48,
+     0
+    ],
+    [
+     6,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     63,
+     0
+    ]
+   ],
+   "_live": [
+    1,
+    2,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "sub w2, w0, w1",
+    "mov w3, #0x0",
+    "mov x4, x2"
+   ],
+   "replacement": [
+    "sub w2, w0, w1",
+    "mov w3, #0x0",
+    "sub w4, w0, w1"
+   ],
+   "live_out": [
+    "r2",
+    "r3",
+    "r4"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1829775,
+   "measured_cycles": null,
+   "_code": [
+    [
+     3,
+     32,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     32,
+     3,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     4,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     3,
+     32,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     32,
+     3,
+     null,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     3,
+     32,
+     4,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    2,
+    3,
+    4
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0xfffffffffffffff8",
+    "sub x2, x1, #0x8",
+    "mov x3, x2"
+   ],
+   "replacement": [
+    "mov x0, #0xfffffffffffffff8",
+    "sub x2, x1, #0x8",
+    "sub x3, x1, #0x8"
+   ],
+   "live_out": [
+    "r0",
+    "r2",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1710199,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     18446744073709551608,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     18446744073709551608,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ],
+    [
+     3,
+     64,
+     3,
+     1,
+     null,
+     0,
+     0,
+     8,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    2,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x1, x0",
+    "ubfm x2, x1, #0, #7",
+    "mov x0, x3"
+   ],
+   "replacement": [
+    "ubfm w2, w0, #0, #7",
+    "mov x1, x0",
+    "mov x0, x3"
+   ],
+   "live_out": [
+    "r0",
+    "r1",
+    "r2"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.002
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1694270,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     11,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     11,
+     32,
+     2,
+     0,
+     null,
+     0,
+     0,
+     7,
+     0
+    ],
+    [
+     0,
+     64,
+     1,
+     null,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     64,
+     0,
+     null,
+     3,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    1,
+    2
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "mov x0, #0xfffffffffffffffc",
+    "sub x2, x1, #0x4",
+    "mov x3, x2"
+   ],
+   "replacement": [
+    "mov x0, #0xfffffffffffffffc",
+    "sub x2, x1, #0x4",
+    "sub x3, x1, #0x4"
+   ],
+   "live_out": [
+    "r0",
+    "r2",
+    "r3"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.001
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     2,
+     1
+    ]
+   },
+   "executed": 1635544,
+   "measured_cycles": null,
+   "_code": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     18446744073709551612,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     4,
+     0
+    ],
+    [
+     0,
+     64,
+     3,
+     null,
+     2,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_replacement": [
+    [
+     0,
+     64,
+     0,
+     null,
+     null,
+     0,
+     0,
+     18446744073709551612,
+     0
+    ],
+    [
+     3,
+     64,
+     2,
+     1,
+     null,
+     0,
+     0,
+     4,
+     0
+    ],
+    [
+     3,
+     64,
+     3,
+     1,
+     null,
+     0,
+     0,
+     4,
+     0
+    ]
+   ],
+   "_live": [
+    0,
+    2,
+    3
+   ],
+   "processor_check": "200 random inputs agree"
+  },
+  {
+   "original": [
+    "and x2, x0, x1",
+    "subs xzr, x2, #0x0",
+    "csinc w3, wzr, wzr, ne"
+   ],
+   "replacement": [
+    "ands x2, x0, x1",
+    "csinc w3, wzr, w2, ne",
+    "subs x2, x2, xzr"
+   ],
+   "live_out": [
+    "r2",
+    "r3",
+    "nzcv"
+   ],
+   "preconditions": "straight-line code; only live_out is read afterwards",
+   "proof": {
+    "solver": "z3 5.5.0",
+    "result": "unsat",
+    "seconds": 0.004
+   },
+   "microarchitecture": "Cortex-A57",
+   "model": {
+    "instructions": [
+     3,
+     3
+    ],
+    "critical_path": [
+     3,
+     2
+    ]
+   },
+   "executed": 1508056,
+   "measured_cycles": null,
+   "_code": [
+    [
+     6,
+     64,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     5,
+     64,
+     31,
+     2,
+     null,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     15,
+     32,
+     3,
+     31,
+     31,
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "_replacement": [
+    [
+     10,
+     64,
+     2,
+     0,
+     1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     15,
+     32,
+     3,
+     31,
+     2,
+     0,
+     0,
+     0,
+     1
+    ],
+    [
+     5,
+     64,
+     2,
+     2,
+     31,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "_live": [
+    2,
+    3,
+    32
+   ],
+   "processor_check": "200 random inputs agree"
+  }
+ ]
+}
