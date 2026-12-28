@@ -355,6 +355,11 @@ typedef struct UsirMachine {
     void (*refill_stub)(void);
 } UsirMachine;
 
+/* The tag of a load_table or store_table entry for the page of a linear address:
+ * the page with every offset bit set. An empty entry is zero, which no address
+ * gives, so there is no separate valid bit to test. */
+#define USIR_TLB_TAG(linear) ((uint64_t)(linear) | UINT64_C(0xfff))
+
 /* auxiliary of USIR_OP_DISPATCH, above the retired count. A call carries the
  * guest return address in immediate. */
 #define USIR_DISPATCH_CALL (UINT32_C(1) << 16)

@@ -321,7 +321,8 @@ static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
                                         : tlb->host_read[user][slot].addend;
         if (!tag) continue;
         const uint8_t *page = NULL;
-        if (tlb->dirty || (tag | (user ? 2u : 0u)) != tlb->entry[access][slot].tag ||
+        if (tlb->dirty || (tag & UINT64_C(0xfff)) != 0xfff ||
+            ((tag & ~UINT64_C(0xfff)) | (user ? 2u : 0u) | 1u) != tlb->entry[access][slot].tag ||
             (writing && tlb_is_table(tlb, tlb->entry[access][slot].physical >> 12)) ||
             skr_machine_ram_span(machine, tlb->entry[access][slot].physical, 4096,
                                  writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
@@ -465,7 +466,7 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
         const uint64_t host_tag =
             skr_machine_ram_span(machine, walk->physical_address & ~UINT64_C(0xfff), 4096,
                                  writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
-                                 &page) == SKR_MACHINE_OK ? tag & ~UINT64_C(2) : 0;
+                                 &page) == SKR_MACHINE_OK ? USIR_TLB_TAG(tag) : 0;
         const uint64_t addend = (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff));
         /* The C entry just replaced may have belonged to the other CPL. */
         if (writing) {
@@ -4506,7 +4507,7 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
         const uint64_t address = opcode == 0xc3 ? *rsp : *rsp - 8;
         if (address & 7u) return 0;
         const size_t slot = (size_t)(address >> 12) & (SKR_X64_TLB_ENTRIES - 1u);
-        const uint64_t tag = (address & ~UINT64_C(0xfff)) | 1u;
+        const uint64_t tag = USIR_TLB_TAG(address);
         const unsigned user = space->cpl == 3;
         if (opcode == 0xc3) {
             if (tlb->host_read[user][slot].tag != tag) return 0;

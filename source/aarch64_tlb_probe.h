@@ -2,9 +2,9 @@
 /* Inline software-TLB hit path for translated blocks (docs/perf/MEMORY-IN-BLOCKS.md).
  * Not wired into the run loop yet.
  *
- * The table is 256 entries of { tag, addend }. tag is the guest page address with
- * bit 0 set and bit 1 set for CPL 3, the same tag x64_run.c builds; host address
- * is guest linear address plus addend. A miss, a tag mismatch or an access that
+ * The table is 256 entries of { tag, addend }. tag is USIR_TLB_TAG of the page
+ * (all twelve offset bits set), or zero for an empty entry; the CPL picks the
+ * table. Host address is guest linear address plus addend. A miss, a tag mismatch or an access that
  * leaves its 4 KiB page branches to miss_word, where the caller leaves the block
  * before the instruction so the existing path executes it. Nothing is written to
  * guest state here. Clobbers NZCV, out, tmp1 and tmp2. */
@@ -14,7 +14,9 @@
 #include <stdint.h>
 
 #define SKR_AARCH64_TLB_PROBE_ENTRIES 256u
-#define SKR_AARCH64_TLB_PROBE_MAX_WORDS 9u
+#define SKR_AARCH64_TLB_PROBE_MAX_WORDS 8u
+/* What skr_aarch64_emit_tlb_probe emits for an access of this width. */
+static inline size_t skr_aarch64_tlb_probe_words(unsigned bytes) { return bytes > 1u ? 8u : 7u; }
 
 static inline uint32_t skr_tlb_probe_branch(uint32_t condition, size_t from, size_t to) {
     const int64_t distance = (int64_t)to - (int64_t)from;
@@ -25,7 +27,7 @@ static inline uint32_t skr_tlb_probe_branch(uint32_t condition, size_t from, siz
  * registers are X register numbers and must all differ. */
 static inline size_t skr_aarch64_emit_tlb_probe(uint32_t *code, size_t at, unsigned address,
                                                 unsigned table, unsigned out, unsigned tmp1,
-                                                unsigned tmp2, unsigned bytes, unsigned cpl3,
+                                                unsigned tmp2, unsigned bytes,
                                                 size_t miss_word) {
     code[at++] = UINT32_C(0xd34c4c00) | address << 5 | tmp1;              /* ubfx tmp1,addr,#12,#8 */
     code[at++] = UINT32_C(0x8b001000) | tmp1 << 16 | table << 5 | tmp1;   /* add tmp1,table,tmp1,lsl#4 */
@@ -37,8 +39,7 @@ static inline size_t skr_aarch64_emit_tlb_probe(uint32_t *code, size_t at, unsig
         code[at++] = UINT32_C(0x91000000) | (bytes - 1u) << 10 | address << 5 | tmp1; /* add */
         last = tmp1;
     }
-    code[at++] = UINT32_C(0x9274cc00) | last << 5 | tmp1;                 /* and tmp1,last,#~0xfff */
-    code[at++] = (cpl3 ? UINT32_C(0xb2400400) : UINT32_C(0xb2400000)) | tmp1 << 5 | tmp1; /* orr */
+    code[at++] = UINT32_C(0xb2402c00) | last << 5 | tmp1;                 /* orr tmp1,last,#0xfff */
     code[at++] = UINT32_C(0xeb00001f) | tmp2 << 16 | tmp1 << 5;           /* cmp tmp1,tmp2 */
     code[at] = skr_tlb_probe_branch(1u /* ne */, at, miss_word);
     ++at;

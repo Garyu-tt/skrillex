@@ -1183,7 +1183,7 @@ static SkrAarch64EmitStatus preflight_machine(
              * side exit (pc, store pc, count, store count, exited, store,
              * epilogue). */
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
-            emitted = 2 + (bytes > 1 ? 9 : 8) + 2 + AARCH64_GUEST_ORDER_WORDS +
+            emitted = 2 + skr_aarch64_tlb_probe_words(bytes) + 2 + AARCH64_GUEST_ORDER_WORDS +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
             if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
                 emitted += constant_word_count(guest_store_guarded(instruction), 64) + 3;
@@ -1202,7 +1202,7 @@ static SkrAarch64EmitStatus preflight_machine(
              * store; out of line: refill and the side exit. */
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
             emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
-                      1 + (bytes > 1 ? 9 : 8) + 2 + AARCH64_GUEST_ORDER_WORDS + cold;
+                      1 + skr_aarch64_tlb_probe_words(bytes) + 2 + AARCH64_GUEST_ORDER_WORDS + cold;
             plan->cold_words += cold;
             break;
         }
@@ -1212,7 +1212,8 @@ static SkrAarch64EmitStatus preflight_machine(
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
             const size_t align = instruction->reserved & USIR_XMM_ALIGNED ? 2 : 0;
             /* address, table, probe, [order], then pointer and two moves. */
-            emitted = 1 + align + 1 + 9 + AARCH64_GUEST_ORDER_WORDS + 3 + cold;
+            emitted = 1 + align + 1 + skr_aarch64_tlb_probe_words(16) + AARCH64_GUEST_ORDER_WORDS +
+                      3 + cold;
             if (store)
                 emitted += constant_word_count(xmm_store_guarded(instruction), 64) + 3;
             plan->cold_words += cold;
@@ -2388,7 +2389,7 @@ static void emit_machine_guest_store(
                                    AARCH64_MACHINE_STORE_TABLE_OFFSET, 3));
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
-                                                   bytes, 0, (*cold - *offset) / 4);
+                                                   bytes, (*cold - *offset) / 4);
     for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
     const size_t hit = *offset;
     emit_spill_load(output, offset, 11, instruction->inputs[1]);
@@ -2434,7 +2435,7 @@ static void emit_machine_guest_load(
     const size_t miss = (*cold - *offset) / 4;
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
-                                                   bytes, 0, miss);
+                                                   bytes, miss);
     for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
     const size_t hit = *offset;
     const uint32_t load = bytes == 8 ? UINT32_C(0xf9400000)
@@ -2526,7 +2527,7 @@ static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
                                          : AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
-                                                   bytes, 0, (*cold - *offset) / 4);
+                                                   bytes, (*cold - *offset) / 4);
     for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
     const size_t hit = *offset;
     /* ldr/str s, d or q: opcode and the log2 of the access size. */

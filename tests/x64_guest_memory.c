@@ -78,7 +78,7 @@ static void fill_table(uint64_t *table) {
         if (random64() % 8 == 0) continue; /* unmapped */
         const uint64_t guest = GUEST + (uint64_t)(page % PAGES) * 4096;
         const size_t slot = (size_t)(guest >> 12) & 255;
-        table[2 * slot] = guest | 1;
+        table[2 * slot] = USIR_TLB_TAG(guest);
         table[2 * slot + 1] = (uint64_t)(uintptr_t)(memory + (page % PAGES) * 4096) - guest;
     }
 }
@@ -217,7 +217,7 @@ static void check_code_guard(void) {
             UsirMachine machine = {0};
             const uint64_t page = PC & ~UINT64_C(0xfff);
             memset(store_table, 0, sizeof store_table);
-            store_table[2 * ((page >> 12) & 255)] = page | 1;
+            store_table[2 * ((page >> 12) & 255)] = USIR_TLB_TAG(page);
             store_table[2 * ((page >> 12) & 255) + 1] =
                 (uint64_t)(uintptr_t)(memory + 3 * 4096) - page;
             machine.store_table = store_table;

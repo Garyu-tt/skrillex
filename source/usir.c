@@ -1020,7 +1020,7 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             const int near_code = writing && address - (instruction->immediate -
                 ((instruction->auxiliary >> 16) & 0x3fffu) - 7) < USIR_GUEST_STORE_GUARD;
             int hit = !near_code && table && (address & 0xfff) <= 0x1000u - bytes &&
-                      table[2 * slot] == ((address & ~UINT64_C(0xfff)) | 1u);
+                      table[2 * slot] == USIR_TLB_TAG(address);
             uint64_t host = hit ? address + table[2 * slot + 1] : 0;
             if (!hit && !near_code && machine->miss_handler)
                 host = machine->miss_handler(machine->miss_context, address,
@@ -1052,7 +1052,7 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             const int near_code = address - guarded < USIR_GUEST_STORE_GUARD;
             uint64_t host = 0;
             if (!near_code && table && (address & 0xfff) <= 0x1000u - bytes &&
-                table[2 * slot] == ((address & ~UINT64_C(0xfff)) | 1u))
+                table[2 * slot] == USIR_TLB_TAG(address))
                 host = address + table[2 * slot + 1];
             if (!host && !near_code && machine->miss_handler)
                 host = machine->miss_handler(machine->miss_context, address, bytes | 256u);
