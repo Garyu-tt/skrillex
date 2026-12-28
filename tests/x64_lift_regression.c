@@ -345,6 +345,11 @@ static void check_bit_scan(UsirProgram *program) {
                             input,highest,0,destination);
     }
 
+    static const uint8_t bsr_alias[] = {0x48, 0x0f, 0xbd, 0xc0}; /* BSR rax,rax */
+    check_bit_scan_case(program, bsr_alias, sizeof bsr_alias, 0, 0, 64,
+                        UINT64_C(0x8000000000000010), 63, 0,
+                        UINT64_C(0x8000000000000010));
+
     static const uint8_t memory_bsf[] = {0x0f, 0xbc, 0x00};
     static const uint8_t memory_bsr[] = {0x0f, 0xbd, 0x00};
     assert(skr_x64_lift_block(memory_bsf, sizeof memory_bsf, 0,
