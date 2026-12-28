@@ -1049,6 +1049,21 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                fault_machine.memory_base == before_fault_machine.memory_base);
         assert(!memcmp(before_fault, ram, sizeof ram));
 
+        /* A second, stricter extent excludes both operand bytes.  The same
+         * machine must fault again without retiring or changing its state. */
+        fault_machine.memory_size = 32;
+        UsirMachine before_second_fault = fault_machine;
+        assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(!memcmp(fault_machine.registers, before_second_fault.registers,
+                       sizeof fault_machine.registers));
+        assert(fault_machine.flags == before_second_fault.flags &&
+               fault_machine.defined_flags == before_second_fault.defined_flags);
+        assert(fault_machine.next_pc == before_second_fault.next_pc &&
+               fault_machine.exception == before_second_fault.exception &&
+               fault_machine.exited == before_second_fault.exited &&
+               fault_machine.memory_base == before_second_fault.memory_base);
+        assert(!memcmp(before_fault, ram, sizeof ram));
+
         /* The exact minimum extent [0, 34) contains both operand bytes. */
         fault_machine.memory_size = 34;
         assert(skr_x64_memory_address(&lift.memory_access, &fault_machine) == 32);
