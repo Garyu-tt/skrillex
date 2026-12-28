@@ -31,7 +31,7 @@ int main(void) {
                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (code == MAP_FAILED) { perror("mmap"); return 1; }
     uint64_t state = UINT64_C(0x9e3779b97f4a7c15), hits = 0, checks = 0;
-    for (unsigned bytes = 1; bytes <= 8; bytes *= 2)
+    for (unsigned bytes = 1; bytes <= 16; bytes *= 2)
         for (unsigned cpl3 = 0; cpl3 < 2; ++cpl3) {
             /* x0 table, x1 address; hit returns host address, miss returns 0. */
             const size_t miss = SKR_AARCH64_TLB_PROBE_MAX_WORDS + 2u;

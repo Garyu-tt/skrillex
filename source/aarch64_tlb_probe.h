@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define SKR_AARCH64_TLB_PROBE_ENTRIES 256u
-#define SKR_AARCH64_TLB_PROBE_MAX_WORDS 11u
+#define SKR_AARCH64_TLB_PROBE_MAX_WORDS 9u
 
 static inline uint32_t skr_tlb_probe_branch(uint32_t condition, size_t from, size_t to) {
     const int64_t distance = (int64_t)to - (int64_t)from;
@@ -27,16 +27,17 @@ static inline size_t skr_aarch64_emit_tlb_probe(uint32_t *code, size_t at, unsig
                                                 unsigned table, unsigned out, unsigned tmp1,
                                                 unsigned tmp2, unsigned bytes, unsigned cpl3,
                                                 size_t miss_word) {
-    if (bytes > 1) {
-        code[at++] = UINT32_C(0x92402c00) | address << 5 | tmp1;          /* and tmp1,addr,#0xfff */
-        code[at++] = UINT32_C(0xf100001f) | (0x1000u - bytes) << 10 | tmp1 << 5; /* cmp tmp1,#n */
-        code[at] = skr_tlb_probe_branch(8u /* hi */, at, miss_word);
-        ++at;
-    }
     code[at++] = UINT32_C(0xd34c4c00) | address << 5 | tmp1;              /* ubfx tmp1,addr,#12,#8 */
     code[at++] = UINT32_C(0x8b001000) | tmp1 << 16 | table << 5 | tmp1;   /* add tmp1,table,tmp1,lsl#4 */
     code[at++] = UINT32_C(0xa9400000) | out << 10 | tmp1 << 5 | tmp2;     /* ldp tmp2,out,[tmp1] */
-    code[at++] = UINT32_C(0x9274cc00) | address << 5 | tmp1;              /* and tmp1,addr,#~0xfff */
+    /* The page of the last byte is compared with the entry chosen by the first:
+     * the two differ for an access that leaves its page, so it cannot match. */
+    unsigned last = address;
+    if (bytes > 1) {
+        code[at++] = UINT32_C(0x91000000) | (bytes - 1u) << 10 | address << 5 | tmp1; /* add */
+        last = tmp1;
+    }
+    code[at++] = UINT32_C(0x9274cc00) | last << 5 | tmp1;                 /* and tmp1,last,#~0xfff */
     code[at++] = (cpl3 ? UINT32_C(0xb2400400) : UINT32_C(0xb2400000)) | tmp1 << 5 | tmp1; /* orr */
     code[at++] = UINT32_C(0xeb00001f) | tmp2 << 16 | tmp1 << 5;           /* cmp tmp1,tmp2 */
     code[at] = skr_tlb_probe_branch(1u /* ne */, at, miss_word);
