@@ -40,9 +40,16 @@ typedef struct SkrAarch64EmitResult {
 } SkrAarch64EmitResult;
 
 /*
- * With output == NULL and output_capacity == 0 this is a sizing-only pass.
- * If the supplied output is too small, no bytes are written and code_size
- * reports the required capacity.
+ * Buffer contract shared by both emitter entry points:
+ *
+ * - output == NULL is valid only with output_capacity == 0 and requests a
+ *   sizing-only pass.
+ * - output != NULL with output_capacity == 0 is a valid buffer that is too
+ *   small; output == NULL with nonzero capacity is an invalid argument.
+ * - If output_capacity is too small, no output bytes are written and a
+ *   non-NULL result reports the required code_size.
+ * - result may be NULL. The returned SkrAarch64EmitStatus is authoritative;
+ *   when result is supplied its diagnostic fields are reset on each call.
  */
 SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
                                       uint8_t *output,
