@@ -186,6 +186,7 @@ static inline int skr_x64_packed_place(uint8_t *arena, const uint8_t *source, si
     __builtin___clear_cache((char *)(code), (char *)(code) + (size))
 #endif
 #define SKR_X64_UNLINKED UINT32_C(0x14000001) /* b .+4 */
+#define SKR_X64_UNLINKED_CALL UINT32_C(0x94000002) /* bl .+8 */
 
 /* Every branch that leaves the block was pointed at another one. Undone before
  * the block's words move, since the offsets are relative. */
@@ -195,10 +196,11 @@ static inline void skr_x64_packed_unlink(uint8_t *code, size_t size)
     for (int32_t at = 0; at < words; ++at) {
         uint32_t w;
         memcpy(&w, code + at * 4, 4);
-        if ((w & UINT32_C(0xfc000000)) != UINT32_C(0x14000000)) continue;
+        /* b, or the bl of a linked call */
+        if ((w & UINT32_C(0x7c000000)) != UINT32_C(0x14000000)) continue;
         const int32_t target = at + ((int32_t)(w << 6) >> 6);
         if (target >= 0 && target < words) continue;
-        const uint32_t back = SKR_X64_UNLINKED;
+        const uint32_t back = w >> 31 ? SKR_X64_UNLINKED_CALL : SKR_X64_UNLINKED;
         memcpy(code + at * 4, &back, 4);
         SKR_X64_SYNC_CODE(code + at * 4, 4);
     }

@@ -7,6 +7,7 @@
 #include "skrillex/native_code.h"
 #include "skrillex/aarch64_emit.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #if defined(SKR_NATIVE_CODE_BARE_METAL)
@@ -46,6 +47,11 @@ typedef UsirStatus (*SkrNativeMachineFunction)(UsirMachine *machine);
  * the last one returns. The spill slots of every block are reserved once:
  * SKR_AARCH64_MACHINE_MAX_SSA_VALUES words. d8-d15 are not used by blocks. */
 _Static_assert(SKR_AARCH64_MACHINE_MAX_SSA_VALUES * 8u <= 0x8000u, "static frame size");
+#define SKR_STRING2(x) #x
+#define SKR_STRING(x) SKR_STRING2(x)
+#define SKR_HOST_RETURN_OFFSET 488
+_Static_assert(offsetof(UsirMachine, host_return) == SKR_HOST_RETURN_OFFSET,
+               "UsirMachine.host_return offset");
 #define SKR_GUEST_HOMES(op) \
     " " op " x19,x20,[x17]\n"       " " op " x21,x22,[x17,#16]\n" \
     " " op " x23,x24,[x17,#32]\n"   " " op " x25,x26,[x17,#48]\n" \
@@ -123,8 +129,12 @@ __asm__(
     " sub sp,sp,#8,lsl #12\n"
     " mov x16,x1\n"
     " mov x17,x0\n"
+    /* Where exits return to: calls between blocks leave x30 elsewhere. */
+    " adr x9,0f\n"
+    " str x9,[x17,#" SKR_STRING(SKR_HOST_RETURN_OFFSET) "]\n"
     SKR_GUEST_HOMES("ldp")
     " blr x16\n"
+    "0:\n"
     " add sp,sp,#8,lsl #12\n"
     " ldr x17,[sp,#96]\n"
     SKR_GUEST_HOMES("stp")

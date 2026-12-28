@@ -4642,6 +4642,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     size_t continued_at = 0;
     unsigned continued = 0;
 #endif
+    uint32_t transfer_kind = 0; /* USIR_DISPATCH_CALL or _RETURN */
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
@@ -4668,6 +4669,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             result->fallthrough_pc = guest_pc + (uint64_t)position;
             result->branch_pc = result->fallthrough_pc;
             if (returned || calls) {
+                transfer_kind = calls ? USIR_DISPATCH_CALL : USIR_DISPATCH_RETURN;
                 result->branch_pc += displacement;
                 result->end = SKR_X64_LIFT_DIRECT_BRANCH;
                 break;
@@ -4691,6 +4693,8 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                                                 : SKR_X64_FIRST_SITE,
                                             (uint32_t)position, &returned))
                     goto emit_failed;
+                if (transfer.opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY)
+                    transfer_kind = USIR_DISPATCH_CALL;
                 position += transfer.length;
                 ++result->instruction_count;
                 result->fallthrough_pc = guest_pc + (uint64_t)position;
@@ -4706,6 +4710,8 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                                             (uint32_t)result->instruction_count,
                                             (uint32_t)position, &returned))
                     goto emit_failed;
+                if (transfer.opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER)
+                    transfer_kind = USIR_DISPATCH_CALL;
                 position += transfer.length;
                 ++result->instruction_count;
                 result->fallthrough_pc = guest_pc + (uint64_t)position;
@@ -4853,7 +4859,9 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         UsirValue inputs[] = {condition, address, fallthrough};
         status = usir_emit_effect(program, USIR_OP_DISPATCH_IF, inputs, 3, 0, retires);
     } else {
-        status = usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1, 0, retires);
+        status = usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1,
+                                  transfer_kind == USIR_DISPATCH_CALL ? result->fallthrough_pc : 0,
+                                  retires | transfer_kind);
     }
     if (status != USIR_STATUS_OK) goto emit_failed;
     return USIR_STATUS_OK;

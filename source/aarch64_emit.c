@@ -458,6 +458,14 @@ enum { AARCH64_STATIC_LINK_WORDS = 10, AARCH64_STATIC_ELIDED_WORDS = 8 };
 #else
 #define AARCH64_DIRECT_LINKS 0
 #endif
+/* Calls between blocks use bl and a matching return uses ret, so that the
+ * processor predicts it. x30 is then not the trampoline's at an exit. */
+#if defined(SKR_X64_RETURN_CACHE) && AARCH64_DIRECT_LINKS
+#define AARCH64_RETURN_CACHE 1
+#else
+#define AARCH64_RETURN_CACHE 0
+#endif
+enum { AARCH64_RET_EXTRA = AARCH64_RETURN_CACHE };
 _Static_assert(offsetof(UsirMachine, xmm) == AARCH64_MACHINE_XMM_OFFSET,
                "UsirMachine.xmm offset");
 _Static_assert(offsetof(UsirMachine, mxcsr) == AARCH64_MACHINE_MXCSR_OFFSET,
@@ -519,6 +527,7 @@ static SkrAarch64EmitStatus unsupported_machine_type(
 
 static size_t guest_exit_words(const UsirInstruction *instruction, const MachinePlan *plan) {
     return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2 +
+           AARCH64_RET_EXTRA +
            AARCH64_CHAIN_COUNT_WORDS;
 }
 
@@ -551,7 +560,17 @@ static uint64_t constant_value(const UsirInstruction *constant) {
 }
 /* Words of a fixed-target exit, to its ret. */
 static size_t static_exit_words(uint64_t pc, int side) {
-    return AARCH64_STATIC_LINK_WORDS + constant_word_count(pc, 64) + 1 + (side ? 2 : 0) + 2 + 2;
+    return AARCH64_STATIC_LINK_WORDS + constant_word_count(pc, 64) + 1 + (side ? 2 : 0) + 2 + 2 +
+           AARCH64_RET_EXTRA;
+}
+#endif
+#if AARCH64_RETURN_CACHE
+enum { AARCH64_RETURN_WORDS = 16 };
+/* Words of emit_machine_push, and of a call to a fixed address. */
+static size_t push_words(uint64_t back) { return 8 + constant_word_count(back, 64); }
+static size_t static_call_words(uint64_t target, uint64_t back) {
+    return 5 + push_words(back) + 2 + 4 + constant_word_count(target, 64) + 5 +
+           AARCH64_RET_EXTRA + static_exit_words(back, 0);
 }
 #endif
 
@@ -1128,7 +1147,8 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful dispatch target type is not i32/i64");
-            emitted = 6 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS +
+            emitted = 6 + AARCH64_RET_EXTRA + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS +
+                      AARCH64_CHAIN_LINK_WORDS +
                       (exit_flush ? exit_flush + elided_exit_words(1, plan) : 0);
 #if AARCH64_DIRECT_LINKS
             {
@@ -1137,6 +1157,19 @@ static SkrAarch64EmitStatus preflight_machine(
                 if (fixed)
                     emitted = static_exit_words(constant_value(fixed), 0) +
                               (exit_flush ? exit_flush + AARCH64_STATIC_ELIDED_WORDS : 0);
+#if AARCH64_RETURN_CACHE
+                if (fixed && instruction->auxiliary & USIR_DISPATCH_CALL)
+                    emitted = exit_flush + static_call_words(constant_value(fixed),
+                                                             instruction->immediate);
+                else if (!fixed && instruction->auxiliary & USIR_DISPATCH_CALL)
+                    emitted = 6 + AARCH64_RET_EXTRA + plan->adjust_words +
+                              AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS + exit_flush +
+                              push_words(instruction->immediate) + 1 +
+                              static_exit_words(instruction->immediate, 0);
+                else if (!fixed && instruction->auxiliary & USIR_DISPATCH_RETURN)
+                    emitted += AARCH64_RETURN_WORDS -
+                               (exit_flush ? elided_exit_words(1, plan) : 0);
+#endif
             }
 #endif
             break;
@@ -1148,7 +1181,8 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful conditional dispatch types are invalid");
-            emitted = 10 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS +
+            emitted = 10 + AARCH64_RET_EXTRA + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS +
+                      AARCH64_CHAIN_LINK_WORDS +
                       (exit_flush ? exit_flush + elided_exit_words(5, plan) : 0);
 #if AARCH64_DIRECT_LINKS
             {
@@ -1182,14 +1216,14 @@ static SkrAarch64EmitStatus preflight_machine(
      * epilogues, so those begin where the hot part ends. */
     if (plan->has_undefined_exit) {
         plan->undefined_error_offset = (words - plan->cold_words) * 4;
-        if (!add_words(&words, plan->adjust_words + 2))
+        if (!add_words(&words, plan->adjust_words + 2 + AARCH64_RET_EXTRA))
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM,
                              SIZE_MAX, USIR_OP_INVALID,
                              "generated code size overflows size_t");
     }
     if (plan->has_memory_fault_exit) {
         plan->memory_fault_offset = (words - plan->cold_words) * 4;
-        if (!add_words(&words, plan->adjust_words + 2))
+        if (!add_words(&words, plan->adjust_words + 2 + AARCH64_RET_EXTRA))
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM,
                              SIZE_MAX, USIR_OP_INVALID,
                              "generated code size overflows size_t");
@@ -1210,6 +1244,17 @@ static uint32_t memory_unsigned_word(uint32_t opcode, unsigned target,
     return opcode | (uint32_t)(byte_offset >> scale) << 10 |
            (uint32_t)base_register << 5 | (uint32_t)target;
 }
+
+/* Back to the trampoline, from a machine block (x17 holds the machine). */
+static void emit_machine_ret(uint8_t *output, size_t *offset) {
+#if AARCH64_RETURN_CACHE
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 30, 17,
+                                   (unsigned)offsetof(UsirMachine, host_return), 3));
+#endif
+    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+}
+
 
 static size_t spill_offset(UsirValue value) {
     return ((size_t)value - 1) * 8;
@@ -1805,13 +1850,13 @@ static void emit_machine_exit(uint8_t *output, size_t *offset, const MachinePlan
         emit_word(output, offset, UINT32_C(0xd61f0200)); /* br x16 */
     }
     emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
-    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+    emit_machine_ret(output, offset);
 #else
     (void)retired;
     (void)pc;
     emit_stack_adjust(output, offset, plan->frame_size, 0);
     emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
-    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+    emit_machine_ret(output, offset);
 #endif
 }
 
@@ -1900,7 +1945,7 @@ static void emit_machine_static_exit(uint8_t *output, size_t *offset, unsigned r
               memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
     emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
-    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+    emit_machine_ret(output, offset);
 }
 
 /* Its form for a target that overwrites the flags, ahead of writing them:
@@ -1922,6 +1967,94 @@ static size_t emit_machine_static_elided(uint8_t *output, size_t *offset, unsign
               memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
                                    AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
     return site;
+}
+#endif
+
+#if AARCH64_RETURN_CACHE
+static uint32_t constant_to_word(uint8_t *output, size_t *offset, unsigned target,
+                                 uint64_t value) {
+    UsirInstruction constant = {0};
+    constant.result = target;
+    constant.type = usir_type_integer(64);
+    constant.immediate = value;
+    emit_constant(output, offset, &constant);
+    return 0;
+}
+
+static void emit_machine_field(uint8_t *output, size_t *offset, int load, unsigned target,
+                               size_t field) {
+    emit_word(output, offset,
+              memory_unsigned_word(load ? UINT32_C(0xf9400000) : UINT32_C(0xf9000000), target, 17,
+                                   (unsigned)field, 3));
+}
+
+/* Remember a call: when a return reaches guest address `back` it goes to the
+ * host word at index `landing`, the one after the bl that follows. */
+static void emit_machine_push(uint8_t *output, size_t *offset, uint64_t back, size_t landing) {
+    emit_machine_field(output, offset, 1, 11, offsetof(UsirMachine, ret_sp));
+    emit_machine_field(output, offset, 1, 12, offsetof(UsirMachine, ret_tag));
+    constant_to_word(output, offset, 10, back);
+    emit_word(output, offset, UINT32_C(0xca0c014a)); /* eor x10,x10,x12 */
+    emit_word(output, offset, (adr_x16(*offset / 4, landing) & ~31u) | 13u);
+    emit_word(output, offset, UINT32_C(0xa900356a)); /* stp x10,x13,[x11] */
+    emit_word(output, offset, UINT32_C(0x9100416c)); /* add x12,x11,#16 */
+    emit_word(output, offset, UINT32_C(0xb340258b)); /* bfxil x11,x12,#0,#10 */
+    emit_machine_field(output, offset, 0, 11, offsetof(UsirMachine, ret_sp));
+}
+
+/* A call to a fixed address. Unlinked, the bl skips the landing word and the
+ * dispatcher is told where it is. */
+static void emit_machine_static_call(uint8_t *output, size_t *offset, unsigned retired,
+                                     uint64_t target, uint64_t back) {
+    emit_machine_field(output, offset, 1, 11, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
+    emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10); /* sub x11 */
+    emit_machine_field(output, offset, 0, 11, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
+    emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10); /* cmp x11 */
+    const size_t over = *offset;
+    const size_t site = over / 4 + 1 + push_words(back);
+    emit_word(output, offset, 0); /* b.lt, below */
+    emit_machine_push(output, offset, back, site + 1);
+    emit_word(output, offset, UINT32_C(0x94000002)); /* bl .+8 */
+    emit_word(output, offset, UINT32_C(0x14000000) | /* b past this exit */
+                                  (uint32_t)(4 + constant_word_count(target, 64) + 5 +
+                                             AARCH64_RET_EXTRA + 1));
+    emit_word(output, offset, adr_x16(*offset / 4, site));
+    emit_machine_field(output, offset, 0, 16, offsetof(UsirMachine, link_site));
+    emit_word(output, offset, UINT32_C(0xd2800010)); /* movz x16,#0 */
+    emit_machine_field(output, offset, 0, 16, offsetof(UsirMachine, link_elided));
+    size_t here = over;
+    emit_word(output, &here, skr_tlb_probe_branch(11u, over / 4, *offset / 4));
+    constant_to_word(output, offset, 9, target);
+    emit_machine_field(output, offset, 0, 9, AARCH64_MACHINE_NEXT_PC_OFFSET);
+    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
+                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
+    emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
+    emit_machine_ret(output, offset);
+    emit_machine_static_exit(output, offset, 0, back, SIZE_MAX, 0);
+}
+
+/* x9 holds the return address. Go straight back to the matching call, or fall
+ * through having at most popped its entry. */
+static void emit_machine_return(uint8_t *output, size_t *offset, unsigned retired) {
+    const size_t miss = *offset / 4 + AARCH64_RETURN_WORDS;
+    emit_machine_field(output, offset, 1, 14, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
+    emit_word(output, offset, UINT32_C(0xd10001ce) | (retired & 0xfffu) << 10); /* sub x14 */
+    emit_word(output, offset, UINT32_C(0xf10001df) | USIR_CHAIN_MARGIN << 10); /* cmp x14 */
+    emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, miss)); /* b.lt */
+    emit_machine_field(output, offset, 1, 11, offsetof(UsirMachine, ret_sp));
+    emit_word(output, offset, UINT32_C(0xd100416c)); /* sub x12,x11,#16 */
+    emit_word(output, offset, UINT32_C(0xb340258b)); /* bfxil x11,x12,#0,#10 */
+    emit_machine_field(output, offset, 0, 11, offsetof(UsirMachine, ret_sp));
+    emit_word(output, offset, UINT32_C(0xa940356a)); /* ldp x10,x13,[x11] */
+    emit_machine_field(output, offset, 1, 12, offsetof(UsirMachine, ret_tag));
+    emit_word(output, offset, UINT32_C(0xca09018c)); /* eor x12,x12,x9 */
+    emit_word(output, offset, UINT32_C(0xeb0c015f)); /* cmp x10,x12 */
+    emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, miss)); /* b.ne */
+    emit_machine_field(output, offset, 0, 14, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
+    emit_word(output, offset, UINT32_C(0xaa0d03fe)); /* mov x30,x13 */
+    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
 }
 #endif
 
@@ -2666,6 +2799,17 @@ static void emit_machine_dispatch(
     if (fixed) {
         const unsigned count = instruction->auxiliary & 0xfffu;
         size_t elided = 0;
+#if AARCH64_RETURN_CACHE
+        if (instruction->auxiliary & USIR_DISPATCH_CALL) {
+            if (plan->waiting && plan->waiting->mask) {
+                PendingFlags written = *plan->waiting;
+                emit_flag_flush(output, offset, &written, plan->program, plan);
+            }
+            emit_machine_static_call(output, offset, count, constant_value(fixed),
+                                     instruction->immediate);
+            return;
+        }
+#endif
         if (plan->waiting && plan->waiting->mask) {
             elided = emit_machine_static_elided(output, offset, count);
             PendingFlags written = *plan->waiting;
@@ -2675,15 +2819,26 @@ static void emit_machine_dispatch(
         return;
     }
 #endif
+#if AARCH64_RETURN_CACHE
+    const int call = (instruction->auxiliary & USIR_DISPATCH_CALL) != 0;
+    const int back = (instruction->auxiliary & USIR_DISPATCH_RETURN) != 0;
+#else
+    enum { call = 0, back = 0 };
+#endif
     if (plan->waiting && plan->waiting->mask) {
 #if AARCH64_FLAG_ELIDE
+        if (!call && !back) {
         emit_spill_load(output, offset, 9, instruction->inputs[0]);
         emit_machine_elided_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 9u);
+        }
 #endif
         PendingFlags written = *plan->waiting;
         emit_flag_flush(output, offset, &written, plan->program, plan);
     }
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
+#if AARCH64_RETURN_CACHE
+    if (back) emit_machine_return(output, offset, instruction->auxiliary & 0xfffu);
+#endif
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
                                    AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
@@ -2691,6 +2846,35 @@ static void emit_machine_dispatch(
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
+#if AARCH64_RETURN_CACHE
+    if (call) {
+        /* The table lookup of emit_machine_exit, with blr for br. */
+        const unsigned retired = instruction->auxiliary & 0xfffu;
+        const uint64_t after = instruction->immediate;
+        emit_stack_adjust(output, offset, plan->frame_size, 0);
+        emit_machine_field(output, offset, 1, 11, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
+        emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10);
+        emit_machine_field(output, offset, 0, 11, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
+        const size_t done = *offset / 4 + AARCH64_CHAIN_LINK_WORDS + push_words(after) + 1;
+        emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10);
+        emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, done)); /* b.lt */
+        emit_word(output, offset, UINT32_C(0xca49312c)); /* eor x12,x9,x9,lsr #12 */
+        emit_word(output, offset, UINT32_C(0x92402d8c));
+        emit_machine_field(output, offset, 1, 13, AARCH64_MACHINE_CHAIN_TABLE_OFFSET);
+        emit_word(output, offset, UINT32_C(0x8b0c11ad)); /* add x13,x13,x12,lsl #4 */
+        emit_word(output, offset, UINT32_C(0xa94041ae)); /* ldp x14,x16,[x13] */
+        emit_word(output, offset, UINT32_C(0xeb0901df)); /* cmp x14,x9 */
+        emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, done)); /* b.ne */
+        emit_word(output, offset, UINT32_C(0x927ffa0e)); /* and x14,x16,#~1 */
+        emit_machine_push(output, offset, after, *offset / 4 + push_words(after) + 1);
+        emit_word(output, offset, UINT32_C(0xd63f01c0)); /* blr x14: a guest call */
+        emit_word(output, offset, UINT32_C(0x14000000) | (3u + AARCH64_RET_EXTRA)); /* b past */
+        emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
+        emit_machine_ret(output, offset);
+        emit_machine_static_exit(output, offset, 0, after, SIZE_MAX, 0);
+        return;
+    }
+#endif
     emit_machine_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 9u);
 }
 
@@ -2767,7 +2951,7 @@ static void emit_machine_status_epilogue(
     emit_word(output, offset,
               UINT32_C(0x52800000) |
                   (uint32_t)status << 5);
-    emit_word(output, offset, UINT32_C(0xd65f03c0));
+    emit_machine_ret(output, offset);
 }
 
 SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
@@ -3109,8 +3293,16 @@ static PeepInsn peep_decode(uint32_t w) {
         i.branch = 26;
         i.falls = 0;
     } else if ((w & 0xfc000000u) == 0x94000000u) { /* bl */
+#if AARCH64_RETURN_CACHE
+        /* A call to a block, or unlinked a branch; the guest registers are
+         * added to what it reads by peep_set. */
+        i.branch = 26;
+        i.reads = peep_bit(0) | peep_bit(17);
+        i.writes = UINT32_C(0x7fffffff);
+#else
         i.reads = UINT32_MAX;
         i.pinned = 1;
+#endif
     } else if ((w & 0xff000010u) == 0x54000000u) { /* b.cond */
         i.branch = 19;
     } else if ((w & 0x7e000000u) == 0x34000000u) { /* cbz, cbnz */
@@ -3210,6 +3402,12 @@ static void peep_set(Peep *p, size_t at, uint32_t w) {
     /* The guest's registers are read by whatever the block leaves for. */
     if ((w & 0xfffffc1fu) == 0xd65f0000u || (w & 0xfffffc1fu) == 0xd61f0000u)
         p->i[at].reads |= home_mask();
+#if AARCH64_RETURN_CACHE
+    if ((w & 0xfc000000u) == 0x94000000u || w == UINT32_C(0xd63f01c0)) { /* bl, blr x14 */
+        p->i[at].reads |= home_mask() | peep_bit(17) | peep_bit(14);
+        p->i[at].writes = UINT32_C(0x7fffffff);
+    }
+#endif
 }
 
 static void peep_drop(Peep *p, size_t at) { peep_set(p, at, PEEP_NOP); }

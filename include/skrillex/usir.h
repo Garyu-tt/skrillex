@@ -338,7 +338,18 @@ typedef struct UsirMachine {
      * needs the flags current on entry. */
     uint64_t lazy_kind, lazy_a, lazy_b, lazy_lr;
     void (*flags_stub)(void);
+    /* Return cache: the next free slot of a 1 KiB ring of { guest return
+     * address ^ ret_tag, host address }, 1 KiB aligned; and the trampoline's
+     * return address, which exits reload because calls between blocks use x30. */
+    uint64_t ret_sp;
+    uint64_t ret_tag;
+    uint64_t host_return;
 } UsirMachine;
+
+/* auxiliary of USIR_OP_DISPATCH, above the retired count. A call carries the
+ * guest return address in immediate. */
+#define USIR_DISPATCH_CALL (UINT32_C(1) << 16)
+#define USIR_DISPATCH_RETURN (UINT32_C(1) << 17)
 
 enum { USIR_LAZY_ADD = 1, USIR_LAZY_SUB, USIR_LAZY_LOGIC };
 

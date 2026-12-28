@@ -4521,7 +4521,8 @@ static void chain_unlink_all(void) {
                 SKR_X64_PACKED_RING_BYTES - 2u * SKR_X64_PACKED_BLOCK_BYTES ||
             *chain_linked[i].site != chain_linked[i].word)
             continue;
-        *chain_linked[i].site = SKR_X64_UNLINKED;
+        *chain_linked[i].site = chain_linked[i].word >> 31 ? SKR_X64_UNLINKED_CALL
+                                                           : SKR_X64_UNLINKED;
         SKR_X64_SYNC_CODE(chain_linked[i].site, 4);
     }
     chain_linked_count = 0;
@@ -4533,9 +4534,10 @@ static void chain_link(uint8_t *ring, uint64_t address, const uint8_t *entry) {
     const size_t offset = (size_t)((const uint8_t *)site - ring);
     const uint64_t head = *skr_x64_packed_head(ring);
     if (chain_linked_count == CHAIN_LINKS || offset >= SKR_X64_PACKED_RING_BYTES ||
-        offset > head || *site != SKR_X64_UNLINKED)
+        offset > head || (*site != SKR_X64_UNLINKED && *site != SKR_X64_UNLINKED_CALL))
         return;
-    const uint32_t word = UINT32_C(0x14000000) |
+    /* A call's site stays a bl: bit 31 of the word says which it was. */
+    const uint32_t word = (*site & UINT32_C(0x80000000)) | UINT32_C(0x14000000) |
                           ((uint32_t)((entry - (const uint8_t *)site) / 4) & 0x03ffffffu);
     chain_ring = ring;
     chain_linked[chain_linked_count].site = site;
@@ -4545,6 +4547,14 @@ static void chain_link(uint8_t *ring, uint64_t address, const uint8_t *entry) {
     *site = word;
     SKR_X64_SYNC_CODE(site, 4);
 }
+#endif
+
+#ifdef SKR_X64_RETURN_CACHE
+/* The calls of the present run, see UsirMachine.ret_sp. An entry names host
+ * code, so it lasts no longer than the run: each run has its own tag, which no
+ * address of another run's entries can match. */
+static _Alignas(1024) struct { uint64_t key, host; } ret_ring[64];
+static uint32_t ret_epoch;
 #endif
 
 static void chain_clear(void) {
@@ -4589,6 +4599,14 @@ static inline int64_t chain_arm(UsirMachine *machine, uint64_t head, size_t left
         chain_head = head;
     }
     machine->chain_table = chain_table;
+#ifdef SKR_X64_RETURN_CACHE
+    if (++ret_epoch == 0x4000) { /* the tags come round */
+        memset(ret_ring, 0, sizeof ret_ring);
+        ret_epoch = 1;
+    }
+    machine->ret_tag = (uint64_t)ret_epoch << 48;
+    machine->ret_sp = (uint64_t)(uintptr_t)ret_ring;
+#endif
     return machine->chain_left = (int64_t)(left < CHAIN_SPAN ? left : CHAIN_SPAN);
 }
 
