@@ -907,6 +907,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
         assert(program->instruction_count == 0 && program->value_count == 0);
     }
+    /* A disp32 SIB address has a longer incomplete tail than the disp8 form. */
+    const uint8_t complete_sarw_disp32[] = {
+        0x66, 0x41, 0xd1, 0xbc, 0x24, 0x78, 0x56, 0x34, 0x12
+    };
+    for (size_t length = 1; length < sizeof complete_sarw_disp32; ++length) {
+        assert(skr_x64_lift_system_block(complete_sarw_disp32, length, pc, 1,
+                                         program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
+        assert(program->instruction_count == 0 && program->value_count == 0);
+    }
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
