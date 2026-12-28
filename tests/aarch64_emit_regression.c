@@ -612,6 +612,12 @@ static void stateful_rejection_fixture(void) {
                                     &capacity_result) ==
            SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
     assert(capacity_result.code_size > 0 && zero_capacity[0] == 0x5a);
+    /* Optional diagnostics must not change zero-capacity rejection. */
+    uint8_t zero_capacity_without_result[1] = {0x6b};
+    assert(skr_aarch64_emit_machine(&capacity_program,
+                                    zero_capacity_without_result, 0, NULL) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(zero_capacity_without_result[0] == 0x6b);
     usir_program_free(&capacity_program);
 
     UsirValue thread_id = usir_emit_value(
