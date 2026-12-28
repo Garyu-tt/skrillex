@@ -1741,6 +1741,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     /* A process host decodes this on every system call: not through every form. */
     if (size >= 2 && code[0] == 0x0f && code[1] == 0x05)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_SYSCALL, .length = 2};
+    /* The same for REP MOVS/STOS, a C library's copy and fill: F3, at most a
+     * REX.W, then the opcode, with no other prefix. */
+    if (size >= 2 && code[0] == 0xf3) {
+        const unsigned at = code[1] == 0x48 ? 2 : 1;
+        const unsigned op = at < size ? code[at] : 0;
+        if (op == 0xa4 || op == 0xa5 || op == 0xaa || op == 0xab)
+            return (SkrX64SystemInstruction){
+                .opcode = op < 0xaa ? SKR_X64_SYSTEM_MOVE_STRING : SKR_X64_SYSTEM_STORE_STRING,
+                .length = at + 1, .width = !(op & 1u) ? 1 : at == 2 ? 8 : 4,
+                .repeat = 1, .source_segment = SKR_X64_ADDRESS_FLAT};
+    }
     SkrX64SystemInstruction decoded = decode_system_forms(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     static const unsigned overrides[] = {0x67, 0x64};
