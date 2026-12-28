@@ -283,6 +283,7 @@ static void check_bit_scan(UsirProgram *program) {
     static const uint8_t bsf_alias[] = {0x48, 0x0f, 0xbc, 0xc0}; /* BSF rax,rax */
     static const uint8_t bsr_alias64[] = {0x48, 0x0f, 0xbd, 0xc0}; /* BSR rax,rax */
     static const uint8_t bsf_alias32[] = {0x0f, 0xbc, 0xc0}; /* BSF eax,eax */
+    static const uint8_t bsr_alias32[] = {0x0f, 0xbd, 0xc0}; /* BSR eax,eax */
     static const uint8_t bsr_alias16[] = {0x66, 0x45, 0x0f, 0xbd, 0xc9}; /* BSR r9w,r9w */
     const uint64_t destination = UINT64_C(0xfeedface12345678);
 
