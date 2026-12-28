@@ -295,6 +295,12 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT64_C(0x8000000000000010), 63, 0, destination);
     check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
                         UINT32_C(0x80000010), 4, 0, destination);
+    /* The highest dword bit must remain a 31 result, not sign-extend. */
+    check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                        UINT32_C(0x80000000), 31, 0, destination);
+    /* BSR on a word operand must find bit zero at the lower boundary. */
+    check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
+                        UINT16_C(0x0001), 0, 0, destination);
     check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
                         UINT16_C(0x8010), 4, 0, destination);
     check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
