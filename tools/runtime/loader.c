@@ -31,6 +31,15 @@ static uint8_t *pte(Guest *g, uint64_t address) {
     return g->system + SYS_PT + (address >> 12) * 8;
 }
 
+#ifdef SKR_DIRECT_MEMORY
+static void host_protect(Guest *g, uint64_t address, uint64_t length, int rights) {
+    if (length && mprotect(g->ram + address, length, rights) && errno != EACCES) abort();
+}
+#define GUEST_UNMAPPED_RIGHTS PROT_NONE
+#else
+#define GUEST_UNMAPPED_RIGHTS (PROT_READ | PROT_WRITE)
+#endif
+
 void guest_set_prot(Guest *g, uint64_t address, uint64_t length, unsigned prot) {
     ++g->mapping_generation;
     for (uint64_t a = address; a < address + length; a += GUEST_PAGE) {
@@ -42,6 +51,11 @@ void guest_set_prot(Guest *g, uint64_t address, uint64_t length, unsigned prot) 
                     (prot & GUEST_X ? 0 : UINT64_C(1) << 63);
         put64(pte(g, a), entry);
     }
+#ifdef SKR_DIRECT_MEMORY
+    /* A shared file mapping the host may only read keeps refusing writes. */
+    host_protect(g, address, length, !(prot & (GUEST_R | GUEST_W | GUEST_X)) ? PROT_NONE
+                 : prot & GUEST_W ? PROT_READ | PROT_WRITE : PROT_READ);
+#endif
 }
 
 int guest_range_free(const Guest *g, uint64_t address, uint64_t length) {
@@ -84,7 +98,12 @@ int guest_init(Guest *g, uint64_t size) {
         return 0;
     g->size = size;
     g->system_size = SYSTEM_BYTES;
-    g->ram = mmap(NULL, size, PROT_READ | PROT_WRITE,
+#ifdef SKR_DIRECT_MEMORY
+    const uint64_t reserved = GUEST_DIRECT_SPAN;
+#else
+    const uint64_t reserved = size;
+#endif
+    g->ram = mmap(NULL, reserved, GUEST_UNMAPPED_RIGHTS,
                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     g->system = mmap(NULL, SYSTEM_BYTES, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -117,7 +136,7 @@ int guest_init(Guest *g, uint64_t size) {
 }
 
 void guest_reset(Guest *g) {
-    void *p = mmap(g->ram, g->size, PROT_READ | PROT_WRITE,
+    void *p = mmap(g->ram, g->size, GUEST_UNMAPPED_RIGHTS,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
     if (p == MAP_FAILED) abort();
     ++g->mapping_generation;
@@ -177,6 +196,9 @@ static int load_elf(Guest *g, const char *path, uint64_t dyn_base, Image *out) {
         const uint64_t address = p[i].p_vaddr + bias;
         const uint64_t first = address & ~(GUEST_PAGE - 1);
         const uint64_t last = (address + p[i].p_memsz + GUEST_PAGE - 1) & ~(GUEST_PAGE - 1);
+#ifdef SKR_DIRECT_MEMORY
+        host_protect(g, first, last - first, PROT_READ | PROT_WRITE); /* until set below */
+#endif
         if (p[i].p_filesz &&
             pread(fd, g->ram + address, p[i].p_filesz, (off_t)p[i].p_offset) !=
                 (ssize_t)p[i].p_filesz) goto done;

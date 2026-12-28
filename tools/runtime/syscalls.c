@@ -162,6 +162,11 @@ static int64_t sys_mremap(Guest *g, uint64_t old, uint64_t old_length, uint64_t 
     if (!(flags & 1)) return -ENOMEM;
     const uint64_t moved = guest_find(g, length);
     if (!moved) return -ENOMEM;
+#ifdef SKR_DIRECT_MEMORY
+    /* mremap takes one host mapping, and differing page rights split it. */
+    if (mprotect(g->ram + old, old_length, PROT_READ | PROT_WRITE))
+        (void)mprotect(g->ram + old, old_length, PROT_READ);
+#endif
     /* The host moves the pages, so file mappings stay file mappings. */
     if (mremap(g->ram + old, old_length, old_length, MREMAP_MAYMOVE | MREMAP_FIXED,
                g->ram + moved) == MAP_FAILED) return -errno;

@@ -13,6 +13,9 @@
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <ucontext.h>
+#ifdef SKR_DIRECT_MEMORY
+#include "aarch64_tlb_probe.h"
+#endif
 #include <unistd.h>
 
 enum { RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8, R9, R10, R11 };
@@ -160,7 +163,54 @@ static void record(int signal, siginfo_t *info, void *context) {
     if (t->queued < GUEST_SIGNAL_QUEUE) t->queue[t->queued++] = *info;
 }
 
+#ifdef SKR_DIRECT_MEMORY
+static const Guest *direct_guest;
+
+/* A translated block's access the host refused: go where the block's own check
+ * sends a bad address, and it leaves before the instruction. */
+static int direct_fault(const siginfo_t *info, ucontext_t *context) {
+    if (info->si_code <= 0 || !direct_guest ||
+        (uintptr_t)info->si_addr - (uintptr_t)direct_guest->ram >= GUEST_DIRECT_SPAN)
+        return 0;
+    const uint32_t *const pc = (const uint32_t *)(uintptr_t)context->uc_mcontext.pc;
+    for (int back = 1; back <= 16; ++back) {
+        const uint32_t word = pc[-back];
+        if ((word & 0xff00001fu) == 0x54000001u && /* b.ne */
+            (pc[-back - 1] & 0xfffffc1fu) == SKR_AARCH64_DIRECT_TEST) {
+            const int32_t words = (int32_t)(word << 8) >> 13;
+            context->uc_mcontext.pc = (uintptr_t)(pc - back + words);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* SIGSEGV and SIGBUS are always caught, whatever the guest asked for them. */
+static void direct_record(int signal, siginfo_t *info, void *context) {
+    if (direct_fault(info, context)) return;
+    const uint64_t handler = direct_guest->action[signal].handler;
+    if (handler > X_SIG_IGN) {
+        record(signal, info, context);
+        return;
+    }
+    const int fault = info->si_code > 0 && info->si_code != SI_KERNEL;
+    if (!fault && handler == X_SIG_IGN) return;
+    const KernelAction fatal = {.handler = X_SIG_DFL};
+    host_action(signal, &fatal, NULL);
+    if (!fault) raise(signal);
+}
+
+static int install_direct(int signal) {
+    const KernelAction host = {.handler = (uint64_t)(uintptr_t)direct_record,
+                               .flags = X_SIGINFO, .mask = ~UINT64_C(0)};
+    return host_action(signal, &host, NULL);
+}
+#endif
+
 static int install(int signal, const GuestAction *action) {
+#ifdef SKR_DIRECT_MEMORY
+    if (signal == SIGSEGV || signal == SIGBUS) return install_direct(signal);
+#endif
     KernelAction host = {.handler = action->handler};
     host.flags = action->flags & (X_NOCLDSTOP | X_NOCLDWAIT);
     if (action->handler > X_SIG_IGN) {
@@ -184,6 +234,10 @@ void signals_init(Guest *g) {
         if (!host_action(s, NULL, &host) && host.handler == X_SIG_IGN)
             g->action[s].handler = X_SIG_IGN;
     }
+#ifdef SKR_DIRECT_MEMORY
+    direct_guest = g;
+    if (install_direct(SIGSEGV) || install_direct(SIGBUS)) abort();
+#endif
 }
 
 /* execve: handlers go back to the default; ignored signals and the mask stay. */

@@ -10,6 +10,10 @@
 #include <stdio.h>
 
 #define GUEST_PAGE UINT64_C(4096)
+/* SKR_DIRECT_MEMORY: translated blocks use the guest's addresses on g->ram with
+ * no table (source/aarch64_tlb_probe.h). The reservation covers every address a
+ * block can reach, and the host's page rights are the guest's. */
+#define GUEST_DIRECT_SPAN ((UINT64_C(4) << 30) + (UINT64_C(64) << 10))
 /* Guest protection bits, as in the x86-64 and ARM64 PROT_*. */
 enum { GUEST_R = 1, GUEST_W = 2, GUEST_X = 4, GUEST_MAPPED = 8,
        GUEST_SHARED = 16 }; /* another mapping may change these bytes */

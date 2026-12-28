@@ -15,11 +15,16 @@
 
 #define SKR_AARCH64_TLB_PROBE_ENTRIES 256u
 #define SKR_AARCH64_TLB_PROBE_MAX_WORDS 9u
-/* SKR_DIRECT_GUEST_PROTO, measurement only: "table" holds the host address of
- * guest address 0 and nothing is checked. No protection, no faults, no write
- * detection; only for finding out what a checked design could gain at most. */
-#ifdef SKR_DIRECT_GUEST_PROTO
-#define SKR_AARCH64_TLB_PROBE_WORDS(bytes) 1u
+/* SKR_DIRECT_MEMORY, for a host that keeps the guest's page rights on its own
+ * mapping of the guest (the process runtime): "table" holds the host address of
+ * guest address 0, inside a reservation covering 4 GiB and a guard behind it.
+ * An address above 4 GiB takes the miss branch. One the guest may not access
+ * faults in the host, whose handler finds the "tst; b.ne" pair before the
+ * faulting instruction and continues at the branch target. An access running
+ * into a forbidden page may have done its first part when it faults. */
+#define SKR_AARCH64_DIRECT_TEST UINT32_C(0xf2607c1f) /* tst xN,#0xffffffff00000000 */
+#ifdef SKR_DIRECT_MEMORY
+#define SKR_AARCH64_TLB_PROBE_WORDS(bytes) 3u
 #else
 #define SKR_AARCH64_TLB_PROBE_WORDS(bytes) ((bytes) > 1 ? 9u : 8u)
 #endif
@@ -35,8 +40,11 @@ static inline size_t skr_aarch64_emit_tlb_probe(uint32_t *code, size_t at, unsig
                                                 unsigned table, unsigned out, unsigned tmp1,
                                                 unsigned tmp2, unsigned bytes, unsigned cpl3,
                                                 size_t miss_word) {
-#ifdef SKR_DIRECT_GUEST_PROTO
-    (void)tmp1; (void)tmp2; (void)bytes; (void)cpl3; (void)miss_word;
+#ifdef SKR_DIRECT_MEMORY
+    (void)tmp1; (void)tmp2; (void)bytes; (void)cpl3;
+    code[at++] = SKR_AARCH64_DIRECT_TEST | address << 5;
+    code[at] = skr_tlb_probe_branch(1u /* ne */, at, miss_word);
+    ++at;
     code[at++] = UINT32_C(0x8b000000) | address << 16 | table << 5 | out; /* add out,table,addr */
     return at;
 #endif

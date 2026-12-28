@@ -703,6 +703,21 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
 }
 
 #if SKR_X64_INLINE_MEMORY
+#ifdef SKR_DIRECT_MEMORY
+/* The tables are the host address of guest address 0 (aarch64_tlb_probe.h), and
+ * a miss is an access the guest may not make: the block always leaves. */
+static void direct_tables(const AddressSpace *space, const void **load, const void **store) {
+    const uint8_t *zero = NULL;
+    if (skr_machine_ram_span(space->machine, 0, 4096, SKR_MACHINE_READ, &zero) != SKR_MACHINE_OK)
+        __builtin_trap();
+    *load = *store = zero;
+}
+static uint64_t direct_miss(void *context, uint64_t linear, unsigned info) {
+    (void)context; (void)linear; (void)info;
+    return 0;
+}
+#endif
+
 /* miss_handler for translated blocks: fill the TLB the way the one-instruction
  * path would and hand back the host address. Anything it cannot finish as plain
  * RAM (fault, MMIO, page crossing, page-table target) returns zero, and the block
@@ -4759,17 +4774,13 @@ static __attribute__((noinline)) int run_resident_block(
                                   : (const void *)no_load_table;
     next->store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
                                    : (const void *)no_load_table;
-#ifdef SKR_DIRECT_GUEST_PROTO
-        {
-            const uint8_t *zero = NULL;
-            if (skr_machine_ram_span(space->machine, 0, 4096, SKR_MACHINE_READ, &zero) ==
-                SKR_MACHINE_OK)
-                next->load_table = next->store_table = zero;
-        }
-#endif
     next->side_exit_retired = 0;
     next->miss_context = (void *)space;
     next->miss_handler = inline_tlb_miss;
+#ifdef SKR_DIRECT_MEMORY
+    direct_tables(space, &next->load_table, &next->store_table);
+    next->miss_handler = direct_miss;
+#endif
 #endif
     SkrNativeCodeResult execution;
     uint8_t *slot;
@@ -5569,17 +5580,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                      : (const void *)no_load_table;
         next.store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
                                       : (const void *)no_load_table;
-#ifdef SKR_DIRECT_GUEST_PROTO
-        {
-            const uint8_t *zero = NULL;
-            if (skr_machine_ram_span(space->machine, 0, 4096, SKR_MACHINE_READ, &zero) ==
-                SKR_MACHINE_OK)
-                next.load_table = next.store_table = zero;
-        }
-#endif
         next.side_exit_retired = 0;
         next.miss_context = (void *)space;
         next.miss_handler = inline_tlb_miss;
+#ifdef SKR_DIRECT_MEMORY
+        direct_tables(space, &next.load_table, &next.store_table);
+        next.miss_handler = direct_miss;
+#endif
 #endif
         DataStage stage = {0};
 #ifdef SKR_X64_VCPU_THREADS

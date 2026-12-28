@@ -10,6 +10,7 @@ trap 'rm -rf "$work"' EXIT
 here=$(dirname "$0")
 cc -O2 -static -Wall -Werror "$here/process.c" -o "$work/process" -lm
 cc -O2 -static -Wall -Werror "$here/code.c" -o "$work/code"
+cc -O2 -static -Wall -Werror "$here/faults.c" -o "$work/faults"
 cc -O2 -static -Wall -Werror "$here/sse.c" -o "$work/sse"
 cc -O2 -static -Wall -Werror "$here/sse_float.c" -o "$work/sse_float"
 cc -O2 -static -Wall -Werror "$here/sse_packed.c" -o "$work/sse_packed"
@@ -44,6 +45,7 @@ check() { # name, command...
 export SKRT=yes
 check "static program: memory, files, processes" "$work/process" first
 check "patched code and register transfers" "$work/code"
+check "access faults from hot loops" "$work/faults"
 check "XMM moves and bitwise operations" "$work/sse"
 check "SSE arithmetic, comparisons and conversions" "$work/sse_float"
 check "SSE integer operations, shuffles and packed memory operands" "$work/sse_packed"
