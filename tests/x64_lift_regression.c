@@ -805,6 +805,28 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            lift.bytes_consumed == sizeof bytes && lift.instruction_count == 1);
     assert(lift.memory_access.width == 2 && lift.memory_access.is_store &&
            lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
+
+    /* A checked RMW store must precede every architectural flag write.
+     * Otherwise a later memory fault could expose partially committed flags. */
+    size_t load_index = program->instruction_count;
+    size_t store_index = program->instruction_count;
+    size_t first_flag_write = program->instruction_count;
+    unsigned store_count = 0;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const uint16_t opcode = program->instructions[index].opcode;
+        if (opcode == USIR_OP_LOAD && load_index == program->instruction_count)
+            load_index = index;
+        if (opcode == USIR_OP_STORE) {
+            if (store_index == program->instruction_count) store_index = index;
+            ++store_count;
+        }
+        if ((opcode == USIR_OP_SET_FLAG || opcode == USIR_OP_UNDEFINE_FLAG ||
+             opcode == USIR_OP_SET_FLAG_IF || opcode == USIR_OP_UNDEFINE_FLAG_IF) &&
+            first_flag_write == program->instruction_count)
+            first_flag_write = index;
+    }
+    assert(load_index < store_index && store_index < first_flag_write && store_count == 1);
+
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
         uint8_t ram[40];
         memset(ram, 0xa5, sizeof ram);
