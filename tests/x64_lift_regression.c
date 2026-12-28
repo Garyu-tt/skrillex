@@ -1006,6 +1006,37 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(minimum_disp32_ram[27] == 0x3c && minimum_disp32_ram[30] == 0x3c);
     assert(minimum_disp32_machine.registers[12] == UINT64_C(0x80000000) + 28);
     assert(minimum_disp32_machine.flags & FLAG(DIRECTION));
+
+    /* INT32_MAX is the positive signed disp32 boundary. */
+    static const uint8_t maximum_disp32_sarw[] = {
+        0x66, 0x41, 0xd1, 0xbc, 0x24, 0xff, 0xff, 0xff, 0x7f
+    };
+    assert(skr_x64_lift_system_block(maximum_disp32_sarw,
+                                    sizeof maximum_disp32_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof maximum_disp32_sarw &&
+           lift.memory_access.displacement == INT64_C(0x7fffffff) &&
+           lift.memory_access.base_register == 12 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t maximum_disp32_ram[40];
+    memset(maximum_disp32_ram, 0x6d, sizeof maximum_disp32_ram);
+    maximum_disp32_ram[28] = 0x03;
+    maximum_disp32_ram[29] = 0x80;
+    UsirMachine maximum_disp32_machine = {
+        .registers = {[12] = UINT64_C(0x7fffffff) + 28},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = maximum_disp32_ram,
+        .memory_size = sizeof maximum_disp32_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &maximum_disp32_machine) == 28);
+    assert(usir_execute(program, &maximum_disp32_machine, NULL) == USIR_STATUS_OK);
+    assert(maximum_disp32_ram[28] == 0x01 && maximum_disp32_ram[29] == 0xc0);
+    assert(maximum_disp32_ram[27] == 0x6d && maximum_disp32_ram[30] == 0x6d);
+    assert(maximum_disp32_machine.registers[12] == UINT64_C(0x7fffffff) + 28);
+    assert(maximum_disp32_machine.flags & FLAG(DIRECTION));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
