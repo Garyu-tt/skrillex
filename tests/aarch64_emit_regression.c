@@ -445,8 +445,8 @@ static void stateful_lift_fixture(void) {
     };
     /* Each value lives once, so all three take x3 in turn. */
     static const uint32_t expected[] = {
-        UINT32_C(0xaa0003f1), UINT32_C(0xb9012e3f),
-        UINT32_C(0xb9012a3f), UINT32_C(0xd10083ff),
+        UINT32_C(0xaa0003f1), UINT32_C(0xf900963f),
+        UINT32_C(0xd10083ff),
         UINT32_C(0x528acf09), UINT32_C(0x72a24689),
         UINT32_C(0xaa0903e3), UINT32_C(0xaa0303e9),
         UINT32_C(0xf9000229), UINT32_C(0xb9400229),
@@ -1700,14 +1700,50 @@ static void peephole_fuzz_fixture(void) {
         uint32_t code[128];
         size_t n = 0;
         code[n++] = UINT32_C(0xaa0003f1); /* mov x17,x0 */
+        /* A branch may land on a cset: the flags it then reads are these. */
+        code[n++] = UINT32_C(0xeb1f03ff); /* cmp xzr,xzr */
         for (unsigned r = 0; r < 13; ++r) /* movz xR,#value */
             code[n++] = UINT32_C(0xd2800000) | (peep_random(&seed) & 0xffffu) << 5 | regs[r];
         const size_t body = n + 4 + peep_random(&seed) % 48;
         while (n < body) {
             const uint32_t a = regs[peep_random(&seed) % 13], b = regs[peep_random(&seed) % 13];
             const uint32_t slot = peep_random(&seed) % 4, wide = peep_random(&seed) & 1;
-            const unsigned kind = peep_random(&seed) % 9;
-            if (kind <= 1) /* ldr/str x|w R,[x17,#slot*8] */
+            const unsigned kind = peep_random(&seed) % 13;
+            if (kind == 12 && n + 10 < body) {
+                /* cmp; cset eq; cmp; cset lo|lt; orr; eor #1; cbnz|cbz, with loads between */
+                const unsigned c = regs[peep_random(&seed) % 13], d = regs[peep_random(&seed) % 13];
+                const uint32_t compare = UINT32_C(0x6b00001f) | wide << 31 | b << 16 | a << 5;
+                const uint32_t load = UINT32_C(0xf9400000) | slot << 10 | 17u << 5 |
+                                      regs[peep_random(&seed) % 13];
+                code[n++] = compare;
+                code[n++] = UINT32_C(0x1a9f17e0) | c;
+                code[n++] = compare;
+                code[n++] = (peep_random(&seed) & 1 ? UINT32_C(0x1a9f27e0)
+                                                    : UINT32_C(0x1a9fa7e0)) | d;
+                code[n++] = UINT32_C(0x2a000000) | d << 16 | c << 5 | c;
+                if (peep_random(&seed) & 1) code[n++] = load;
+                if (peep_random(&seed) & 1) code[n++] = UINT32_C(0x52000000) | c << 5 | c;
+                if (peep_random(&seed) & 1) code[n++] = load;
+                code[n++] = (peep_random(&seed) & 1 ? UINT32_C(0x35000000)
+                                                    : UINT32_C(0x34000000)) | 2u << 5 | c;
+                code[n++] = UINT32_C(0x8b000000) | b << 16 | a << 5 | a;
+            } else if (kind == 9) { /* movn xA; or movz wA with a run of ones */
+                const unsigned low = peep_random(&seed) % 16;
+                const unsigned run = ((2u << peep_random(&seed) % (16 - low)) - 1u) << low;
+                code[n++] = wide ? UINT32_C(0x92800000) | (peep_random(&seed) % 5000u) << 5 | a
+                                 : UINT32_C(0x52800000) | run << 5 | a;
+            } else if (kind == 10) { /* and/orr/eor/ands of x or w */
+                static const uint32_t logical[] = {0x0a000000, 0x2a000000, 0x4a000000,
+                                                   0x6a000000};
+                code[n++] = logical[peep_random(&seed) % 4] | wide << 31 | b << 16 |
+                            regs[peep_random(&seed) % 13] << 5 | a;
+            } else if (kind == 11 && n + 1 < body) { /* add/sub/adds/subs, then cset cs */
+                code[n++] = UINT32_C(0x0b000000) | wide << 31 |
+                            (peep_random(&seed) % 4) << 29 | b << 16 |
+                            regs[peep_random(&seed) % 13] << 5 | a;
+                if (code[n - 1] >> 29 & 1u)
+                    code[n++] = UINT32_C(0x9a9f37e0) | regs[peep_random(&seed) % 13];
+            } else if (kind <= 1) /* ldr/str x|w R,[x17,#slot*8] */
                 code[n++] = (wide ? UINT32_C(0xf9000000) : UINT32_C(0xb9000000)) |
                             (kind ? UINT32_C(0x00400000) : 0) |
                             (wide ? slot : slot * 2) << 10 | 17u << 5 | a;

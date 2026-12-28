@@ -147,12 +147,35 @@ static uint64_t xmm_store_guarded(const UsirInstruction *instruction) {
     return guest_store_guarded(instruction) - 8;
 }
 
-static size_t constant_word_count(uint64_t value, unsigned bits) {
-    size_t words = 1;
+/* A constant is a movz or a movn of the first halfword that differs from the
+ * background (all zeros or all ones), then a movk for each further one. */
+static size_t constant_code(uint64_t value, unsigned bits, unsigned destination,
+                            uint32_t words[4]) {
     if (bits == 32) value &= UINT32_MAX;
-    for (unsigned shift = 16; shift < bits; shift += 16)
-        if ((value >> shift) & UINT64_C(0xffff)) ++words;
-    return words;
+    unsigned zeros = 0, ones = 0;
+    for (unsigned shift = 0; shift < bits; shift += 16) {
+        const uint32_t part = (uint32_t)(value >> shift) & 0xffffu;
+        zeros += !part;
+        ones += part == 0xffffu;
+    }
+    const uint32_t background = ones > zeros ? 0xffffu : 0;
+    const uint32_t wide = bits == 64 ? UINT32_C(0x80000000) : 0;
+    const uint32_t first = background ? UINT32_C(0x12800000) : UINT32_C(0x52800000);
+    size_t count = 0;
+    for (unsigned shift = 0; shift < bits; shift += 16) {
+        const uint32_t part = (uint32_t)(value >> shift) & 0xffffu;
+        if (part == background) continue;
+        const uint32_t base = count ? UINT32_C(0x72800000) : first;
+        const uint32_t imm = !count && background ? part ^ 0xffffu : part;
+        words[count++] = wide | base | (shift / 16) << 21 | imm << 5 | destination;
+    }
+    if (!count) words[count++] = wide | first | destination;
+    return count;
+}
+
+static size_t constant_word_count(uint64_t value, unsigned bits) {
+    uint32_t words[4];
+    return constant_code(value, bits, 0, words);
 }
 
 int skr_aarch64_opcode_is_supported(UsirOpcode opcode) {
@@ -333,25 +356,10 @@ static void emit_word(uint8_t *output, size_t *offset, uint32_t word) {
 
 static void emit_constant(uint8_t *output, size_t *offset,
                           const UsirInstruction *instruction) {
-    unsigned bits = instruction->type.bits;
-    unsigned destination = instruction->result;
-    uint64_t value = instruction->immediate;
-    if (bits == 32) value &= UINT32_MAX;
-    uint32_t movz = bits == 64 ? UINT32_C(0xd2800000)
-                               : UINT32_C(0x52800000);
-    uint32_t movk = bits == 64 ? UINT32_C(0xf2800000)
-                               : UINT32_C(0x72800000);
-    uint32_t low = (uint32_t)(value & UINT64_C(0xffff));
-    emit_word(output, offset,
-              movz | low << 5 | (uint32_t)destination);
-    for (unsigned shift = 16; shift < bits; shift += 16) {
-        uint32_t part =
-            (uint32_t)((value >> shift) & UINT64_C(0xffff));
-        if (part)
-            emit_word(output, offset,
-                      movk | (shift / 16) << 21 | part << 5 |
-                          (uint32_t)destination);
-    }
+    uint32_t words[4];
+    const size_t count = constant_code(instruction->immediate, instruction->type.bits,
+                                       (unsigned)instruction->result, words);
+    for (size_t i = 0; i < count; ++i) emit_word(output, offset, words[i]);
 }
 
 static uint32_t binary_base(UsirOpcode opcode, unsigned bits) {
@@ -876,7 +884,7 @@ static SkrAarch64EmitStatus preflight_machine(
     /* With static registers the trampoline reserves the slots once. */
     plan->frame_size = AARCH64_STATIC_REGS ? 0 : (program->value_count * 8 + 15) & ~(size_t)15;
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
-    size_t words = 3 + plan->adjust_words;
+    size_t words = 2 + plan->adjust_words;
 #if AARCH64_LAZY_FLAGS
     plan->lazy = lazy_block(plan);
     if (plan->lazy < 0) {
@@ -1370,12 +1378,12 @@ static void emit_machine_prologue(uint8_t *output, size_t *offset, size_t *cold,
         emit_word(output, cold, branch_word(*cold, back));
     }
 #endif
+    _Static_assert(AARCH64_MACHINE_EXITED_OFFSET == AARCH64_MACHINE_EXCEPTION_OFFSET + 4 &&
+                       !(AARCH64_MACHINE_EXCEPTION_OFFSET % 8),
+                   "one doubleword holds exception and exited");
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
-                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
-                                   AARCH64_MACHINE_EXCEPTION_OFFSET, 2));
+              memory_unsigned_word(UINT32_C(0xf9000000), 31, 17,
+                                   AARCH64_MACHINE_EXCEPTION_OFFSET, 3));
     emit_stack_adjust(output, offset, plan->frame_size, 1);
 }
 
@@ -1627,14 +1635,42 @@ static void emit_machine_undefine_flags(uint8_t *output, size_t *offset, unsigne
                                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
 }
 
-static void emit_machine_binary(
-    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+/* k if the value is a constant -k an add or subtract immediate can hold. A
+ * positive constant reaches the immediate through the forwarding pass. */
+static uint32_t negated_addend(const UsirProgram *program, size_t index, UsirValue value) {
+    while (index--) {
+        const UsirInstruction *define = &program->instructions[index];
+        if (define->result != value) continue;
+        if (define->opcode != USIR_OP_CONSTANT || !define->type.bits || define->type.bits > 64)
+            return 0;
+        const uint64_t mask = define->type.bits == 64 ? UINT64_MAX
+                                                      : (UINT64_C(1) << define->type.bits) - 1;
+        const uint64_t k = (0 - define->immediate) & mask;
+        return k && k < 4096u && define->immediate >> (define->type.bits - 1) & 1u ? (uint32_t)k : 0;
+    }
+    return 0;
+}
+
+static void emit_machine_binary(uint8_t *output, size_t *offset, const UsirProgram *program,
+                                size_t index) {
+    const UsirInstruction *instruction = &program->instructions[index];
     const UsirOpcode opcode = (UsirOpcode)instruction->opcode;
+    const unsigned width = machine_register_width(instruction->type);
+    const uint32_t k = opcode == USIR_OP_IADD || opcode == USIR_OP_ISUB
+                           ? negated_addend(program, index, instruction->inputs[1])
+                           : 0;
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
-    emit_spill_load(output, offset, 10, instruction->inputs[1]);
-    uint32_t word = binary_base(opcode, machine_register_width(instruction->type));
-    word |= UINT32_C(10) << 16 | UINT32_C(9) << 5 | UINT32_C(11);
-    emit_word(output, offset, word);
+    if (k) { /* x + -k is x - k; the word count stays what preflight predicted */
+        emit_word(output, offset, UINT32_C(0xd503201f));
+        emit_word(output, offset,
+                  (opcode == USIR_OP_IADD ? UINT32_C(0x51000000) : UINT32_C(0x11000000)) |
+                      (width == 64 ? UINT32_C(0x80000000) : 0) | k << 10 | 9u << 5 | 11u);
+    } else {
+        emit_spill_load(output, offset, 10, instruction->inputs[1]);
+        emit_word(output, offset,
+                  binary_base(opcode, width) | UINT32_C(10) << 16 | UINT32_C(9) << 5 |
+                      UINT32_C(11));
+    }
     if ((opcode == USIR_OP_IADD || opcode == USIR_OP_ISUB || opcode == USIR_OP_IMUL) &&
         instruction->type.bits < 32)
         emit_word(output, offset, ubfm_word(32, 11, 11, 0, instruction->type.bits - 1));
@@ -3709,8 +3745,15 @@ static uint32_t peep_rewrite(const Peep *p, size_t at, const uint32_t *fact) {
         if ((w & 0x1f20fc00u) == 0x0b000000u && value < 4096u && rn != 31u &&
             (rd != 31u || (w >> 29 & 1u))) /* add, sub, adds, subs */
             w = (w & 0xe0000000u) | 0x11000000u | value << 10 | rn << 5 | rd;
-        else if ((w & 0x7fe0fc00u) == 0x4a000000u && value == 1u && rn != 31u && rd != 31u)
-            w = (w >> 31 ? 0xd2400000u : 0x52000000u) | rn << 5 | rd; /* eor #1 */
+        else if ((w & 0x1f20fc00u) == 0x0a000000u && value &&
+                 !(((value | (value - 1u)) + 1u) & value) && rn != 31u &&
+                 (rd != 31u || (w >> 29 & 3u) == 3u)) { /* and, orr, eor, ands */
+            const unsigned size = w >> 31 ? 64u : 32u;
+            const unsigned low = (unsigned)__builtin_ctz(value);
+            w = (w & 0xe0000000u) | 0x12000000u | (w >> 31) << 22 |
+                ((size - low) & (size - 1u)) << 16 |
+                ((unsigned)__builtin_popcount(value) - 1u) << 10 | rn << 5 | rd;
+        }
     }
     return w;
 }
@@ -3857,15 +3900,67 @@ static void peep_dead(Peep *p) {
     }
 }
 
-/* cset wT,c; eor wU,wT,#1 -> cset wU,!c, and a cset read only by the branch
- * after it becomes b.cond. sub X,A,B; cmp X,#0 before eq or ne is one subs. */
+/* Loads, stores, moves and arithmetic that leaves NZCV alone. */
+static int peep_keeps_flags(uint32_t w) {
+    return (w & 0x0a000000u) == 0x08000000u ||                             /* loads, stores */
+           ((w & 0x1f000000u) == 0x0b000000u && !(w >> 29 & 1u)) ||        /* add, sub */
+           ((w & 0x1f800000u) == 0x11000000u && !(w >> 29 & 1u)) ||
+           (((w & 0x1f000000u) == 0x0a000000u || (w & 0x1f800000u) == 0x12000000u) &&
+            (w >> 29 & 3u) != 3u) ||                                       /* and, orr, eor */
+           (w & 0x1f800000u) == 0x12800000u || (w & 0x1f800000u) == 0x13000000u ||
+           (w & 0x1fe00000u) == 0x1a800000u;                               /* movz, ubfm, csel */
+}
+
+/* The next word that reads or writes register t while the flags are still
+ * those at `at`; p->words if a label, a branch or a flag setter comes first. */
+static size_t peep_next_use(const Peep *p, size_t at, unsigned t) {
+    for (size_t next = peep_next(p, at); next < p->words; next = peep_next(p, next)) {
+        const PeepInsn *i = &p->i[next];
+        if (i->reads != UINT32_MAX && (i->reads | i->writes) >> t & 1u) return next;
+        if (i->reads == UINT32_MAX || i->branch || !peep_keeps_flags(p->w[next])) break;
+    }
+    return p->words;
+}
+
+/* cmp K; cset wA,eq; cmp K; cset wB,lo|lt; orr wU,wA,wB -> cset wU,ls|le. */
+static void peep_either_condition(Peep *p, size_t at) {
+    const uint32_t w = p->w[at];
+    if ((w & 0xffe0fc00u) != 0x2a000000u) return;
+    const size_t second = peep_before(p, at);
+    if (second >= p->words) return;
+    const size_t compare = peep_before(p, second);
+    if (compare >= p->words) return;
+    const size_t first = peep_before(p, compare);
+    if (first >= p->words) return;
+    const size_t earlier = peep_before(p, first);
+    if (earlier >= p->words) return;
+    const uint32_t a = p->w[first], b = p->w[second], k = p->w[compare];
+    if (p->w[earlier] != k || (a & 0xffff0fe0u) != 0x1a9f07e0u ||
+        (b & 0xffff0fe0u) != 0x1a9f07e0u)
+        return;
+    const int immediate = (k & 0x7f80001fu) == 0x7100001fu;
+    if (!immediate && (k & 0x7f20001fu) != 0x6b00001fu) return; /* cmp */
+    const unsigned da = a & 31u, db = b & 31u, rn = w >> 5 & 31u, rm = w >> 16 & 31u;
+    if (da == (k >> 5 & 31u) || (!immediate && da == (k >> 16 & 31u)) || da == db ||
+        !((rn == da && rm == db) || (rn == db && rm == da)))
+        return;
+    const unsigned ca = (a >> 12 & 15u) ^ 1u, cb = (b >> 12 & 15u) ^ 1u;
+    const unsigned other = ca == 0u ? cb : cb == 0u ? ca : 15u; /* one of them is eq */
+    const unsigned both = other == 3u ? 9u : other == 11u ? 13u : 15u;
+    if (both == 15u) return;
+    peep_set(p, at, 0x1a9f07e0u | (both ^ 1u) << 12 | (w & 31u));
+}
+
+/* cset wT,c; eor wU,wT,#1 -> cset wU,!c, and a cset read only by a later
+ * branch becomes b.cond. sub X,A,B; cmp X,#0 before eq or ne is one subs. */
 static void peep_conditions(Peep *p) {
     peep_liveness(p);
     for (size_t at = 1; at < p->words; ++at) {
+        peep_either_condition(p, at);
         const uint32_t w = p->w[at];
         if ((w & 0xffff0fe0u) == 0x1a9f07e0u) { /* cset wT,cond (inverted in 12..15) */
             const unsigned t = w & 31u;
-            const size_t next = peep_next(p, at);
+            const size_t next = peep_next_use(p, at, t);
             if (next >= p->words) continue;
             const uint32_t n = p->w[next];
             if ((n & 0xfffffc00u) == 0x52000000u && (n >> 5 & 31u) == t &&
@@ -4172,7 +4267,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
-            emit_machine_binary(output, &offset, instruction);
+            emit_machine_binary(output, &offset, program, index);
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
