@@ -1,9 +1,0 @@
-/build/
-/*.elf
-/*.nacp
-/*.nro
-/*.o
-/*.plist
-/SHA256SUMS
-__pycache__/
-*.py[cod]
