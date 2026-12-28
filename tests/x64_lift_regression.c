@@ -343,7 +343,8 @@ static void check_bit_scan(UsirProgram *program) {
         alias16_pattern^=alias16_pattern<<7;
         alias16_pattern^=alias16_pattern>>9;
         alias16_pattern^=alias16_pattern<<8;
-        const uint16_t low=(uint16_t)alias16_pattern | UINT16_C(1);
+        uint16_t low=(uint16_t)alias16_pattern;
+        if (low==0) low=UINT16_C(0x8000);
         const uint64_t input=(alias16_pattern & ~UINT64_C(0xffff)) | low;
         unsigned lowest=0, highest=15;
         while (!(low & (UINT16_C(1)<<lowest))) ++lowest;
