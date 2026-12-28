@@ -275,6 +275,8 @@ static void check_bit_scan(UsirProgram *program) {
     static const uint8_t bsf64[] = {0x48, 0x0f, 0xbc, 0xc1}; /* BSF rax,rcx */
     static const uint8_t bsr64[] = {0x49, 0x0f, 0xbd, 0xd0}; /* BSR rdx,r8 */
     static const uint8_t bsf32[] = {0x0f, 0xbc, 0xc1};       /* BSF eax,ecx */
+    static const uint8_t bsr32[] = {0x0f, 0xbd, 0xd1};       /* BSR edx,ecx */
+    static const uint8_t bsf16[] = {0x66, 0x45, 0x0f, 0xbc, 0xca}; /* BSF r9w,r10w */
     static const uint8_t bsr16[] = {0x66, 0x45, 0x0f, 0xbd, 0xca}; /* BSR r9w,r10w */
     static const uint8_t bsf_alias[] = {0x48, 0x0f, 0xbc, 0xc0}; /* BSF rax,rax */
     const uint64_t destination = UINT64_C(0xfeedface12345678);
@@ -293,6 +295,10 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT64_C(0x8000000000000010), 63, 0, destination);
     check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
                         UINT32_C(0x80000010), 4, 0, destination);
+    check_bit_scan_case(program, bsr32, sizeof bsr32, 1, 2, 32,
+                        UINT32_C(0x80000000), 31, 0, destination);
+    check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
+                        UINT16_C(0x8000), 15, 0, destination);
     check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
                         UINT16_C(0x8010), 15, 0, destination);
     check_bit_scan_case(program, bsf_alias, sizeof bsf_alias, 0, 0, 64,
@@ -303,6 +309,10 @@ static void check_bit_scan(UsirProgram *program) {
     check_bit_scan_case(program, bsr64, sizeof bsr64, 8, 2, 64,
                         0, 0, 1, destination);
     check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsr32, sizeof bsr32, 1, 2, 32,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
                         0, 0, 1, destination);
     check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
                         0, 0, 1, destination);
