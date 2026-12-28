@@ -387,6 +387,23 @@ static void integer_extension_fixture(UsirOpcode opcode) {
 static void rejection_fixture(void) {
     UsirProgram program;
     SkrAarch64EmitResult result;
+
+    /* A sizing query must still validate the program pointer itself. */
+    assert(skr_aarch64_emit(NULL, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit(NULL, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(skr_aarch64_emit_machine(NULL, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit_machine(NULL, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+
     usir_program_init(&program);
     UsirType i32 = usir_type_integer(32);
 
