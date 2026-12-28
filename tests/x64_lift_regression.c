@@ -944,6 +944,37 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(disp32_ram[27] == 0xa5 && disp32_ram[30] == 0xa5);
     assert(disp32_machine.registers[12] == UINT64_C(28) - UINT64_C(0x12345678));
     assert(disp32_machine.flags & FLAG(DIRECTION));
+
+    /* A negative disp32 must be sign-extended before forming the RAM address. */
+    const uint8_t negative_disp32_sarw[] = {
+        0x66, 0x41, 0xd1, 0xbc, 0x24, 0x88, 0xa9, 0xcb, 0xed
+    };
+    assert(skr_x64_lift_system_block(negative_disp32_sarw,
+                                    sizeof negative_disp32_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof negative_disp32_sarw &&
+           lift.memory_access.displacement == -INT64_C(0x12345678) &&
+           lift.memory_access.base_register == 12 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t negative_disp32_ram[40];
+    memset(negative_disp32_ram, 0x5a, sizeof negative_disp32_ram);
+    negative_disp32_ram[28] = 0x01;
+    negative_disp32_ram[29] = 0x80;
+    UsirMachine negative_disp32_machine = {
+        .registers = {[12] = UINT64_C(0x12345678) + 28},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = negative_disp32_ram,
+        .memory_size = sizeof negative_disp32_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &negative_disp32_machine) == 28);
+    assert(usir_execute(program, &negative_disp32_machine, NULL) == USIR_STATUS_OK);
+    assert(negative_disp32_ram[28] == 0x00 && negative_disp32_ram[29] == 0xc0);
+    assert(negative_disp32_ram[27] == 0x5a && negative_disp32_ram[30] == 0x5a);
+    assert(negative_disp32_machine.registers[12] == UINT64_C(0x12345678) + 28);
+    assert(negative_disp32_machine.flags & FLAG(DIRECTION));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
