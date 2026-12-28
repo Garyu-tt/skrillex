@@ -4672,8 +4672,12 @@ static __attribute__((noinline)) int run_resident_block(
     defined(__aarch64__)
         /* One coherent execution context and a slot this cache published: the
          * per-call checks of execute_fixed have nothing left to find. */
+#ifdef SKR_AARCH64_STATIC_REGS
+        execution.machine_status = skr_aarch64_static_enter(next, slot);
+#else
         execution.machine_status =
             ((UsirStatus (*)(UsirMachine *))(uintptr_t)slot)(next);
+#endif
         execution.executed = 1;
         result->native_status =
             (unsigned)execution.machine_status > (unsigned)USIR_STATUS_NO_TERMINATOR

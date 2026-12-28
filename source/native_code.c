@@ -5,6 +5,7 @@
 #endif
 
 #include "skrillex/native_code.h"
+#include "skrillex/aarch64_emit.h"
 
 #include <string.h>
 
@@ -37,6 +38,51 @@
 #endif
 
 typedef UsirStatus (*SkrNativeMachineFunction)(UsirMachine *machine);
+
+#if defined(SKR_AARCH64_STATIC_REGS) && defined(__aarch64__)
+/* Code emitted with static guest registers is entered only here: the guest's
+ * sixteen registers are loaded from the machine into their homes (guest_home in
+ * aarch64_emit.c), stay there across chained blocks and are written back when
+ * the last one returns. The spill slots of every block are reserved once:
+ * SKR_AARCH64_MACHINE_MAX_SSA_VALUES words. d8-d15 are not used by blocks. */
+_Static_assert(SKR_AARCH64_MACHINE_MAX_SSA_VALUES * 8u <= 0x8000u, "static frame size");
+#define SKR_GUEST_HOMES(op) \
+    " " op " x19,x20,[x17]\n"       " " op " x21,x22,[x17,#16]\n" \
+    " " op " x23,x24,[x17,#32]\n"   " " op " x25,x26,[x17,#48]\n" \
+    " " op " x27,x28,[x17,#64]\n"   " " op " x29,x18,[x17,#80]\n" \
+    " " op " x1,x2,[x17,#96]\n"     " " op " x7,x8,[x17,#112]\n"
+__asm__(
+    ".pushsection .text.skr_aarch64_static_enter,\"ax\",%progbits\n"
+    ".balign 16\n"
+    ".global skr_aarch64_static_enter\n"
+    ".hidden skr_aarch64_static_enter\n"
+    ".type skr_aarch64_static_enter,%function\n"
+    "skr_aarch64_static_enter:\n"
+    " stp x29,x30,[sp,#-112]!\n"
+    " stp x19,x20,[sp,#16]\n"
+    " stp x21,x22,[sp,#32]\n"
+    " stp x23,x24,[sp,#48]\n"
+    " stp x25,x26,[sp,#64]\n"
+    " stp x27,x28,[sp,#80]\n"
+    " str x0,[sp,#96]\n"
+    " sub sp,sp,#8,lsl #12\n"
+    " mov x16,x1\n"
+    " mov x17,x0\n"
+    SKR_GUEST_HOMES("ldp")
+    " blr x16\n"
+    " add sp,sp,#8,lsl #12\n"
+    " ldr x17,[sp,#96]\n"
+    SKR_GUEST_HOMES("stp")
+    " ldp x19,x20,[sp,#16]\n"
+    " ldp x21,x22,[sp,#32]\n"
+    " ldp x23,x24,[sp,#48]\n"
+    " ldp x25,x26,[sp,#64]\n"
+    " ldp x27,x28,[sp,#80]\n"
+    " ldp x29,x30,[sp],#112\n"
+    " ret\n"
+    ".size skr_aarch64_static_enter,.-skr_aarch64_static_enter\n"
+    ".popsection\n");
+#endif
 
 struct SkrNativeCode {
     void *executable;
@@ -222,12 +268,16 @@ static SkrNativeCodeStatus invoke_in_place(const SkrNativeCode *prepared,
                                            SkrNativeCodeResult *result) {
 #if defined(SKR_NATIVE_CODE_BARE_METAL) || defined(__SWITCH__) || \
     (defined(__aarch64__) && defined(__linux__))
+    result->allocation_size = prepared->allocation_size;
+#if defined(SKR_AARCH64_STATIC_REGS) && defined(__aarch64__)
+    const UsirStatus returned = skr_aarch64_static_enter(machine, prepared->executable);
+#else
     SkrNativeMachineFunction function;
     _Static_assert(sizeof function == sizeof prepared->executable,
                    "function and object pointers must have equal size");
     memcpy(&function, &prepared->executable, sizeof function);
-    result->allocation_size = prepared->allocation_size;
     const UsirStatus returned = function(machine);
+#endif
     result->executed = 1;
     result->machine_status = returned;
     if ((unsigned)returned > (unsigned)USIR_STATUS_NO_TERMINATOR)

@@ -6,6 +6,12 @@
 #include <stddef.h>
 #include <string.h>
 
+#ifdef SKR_AARCH64_STATIC_REGS
+#define AARCH64_STATIC_REGS 1
+#else
+#define AARCH64_STATIC_REGS 0
+#endif
+
 enum {
     AARCH64_MACHINE_FLAGS_OFFSET = 256,
     AARCH64_MACHINE_DEFINED_FLAGS_OFFSET = 264,
@@ -33,7 +39,7 @@ enum {
     AARCH64_CHAIN_COUNT_WORDS = 0,
     AARCH64_CHAIN_LINK_WORDS = 0,
 #endif
-    AARCH64_GUEST_REFILL_WORDS = 18,
+    AARCH64_GUEST_REFILL_WORDS = 18 + (AARCH64_STATIC_REGS ? 4 : 0),
 #ifdef SKR_X64_VCPU_THREADS
     AARCH64_GUEST_ORDER_WORDS = 1, /* one dmb per guest load and store */
 #else
@@ -447,6 +453,21 @@ _Static_assert(offsetof(UsirMachine, mxcsr) == AARCH64_MACHINE_MXCSR_OFFSET,
 _Static_assert(offsetof(UsirMachine, xmm_scratch) == AARCH64_MACHINE_SCRATCH_OFFSET,
                "AArch64 emitter XMM scratch offset");
 
+#if AARCH64_STATIC_REGS
+/* Guest RAX..R15 live in these host registers from the trampoline's entry to its
+ * return (skr_aarch64_static_enter, native_code.c): x19-x29 survive C calls, the
+ * others are saved around the miss handler. x3-x6 and x15 hold block values. */
+static const uint8_t guest_home[16] = {19, 20, 21, 22, 23, 24, 25, 26,
+                                       27, 28, 29, 18, 1,  2,  7,  8};
+_Static_assert(offsetof(UsirMachine, registers) == 0, "trampoline register offsets");
+
+/* mov xD,xM, or the W form. */
+static uint32_t move_word(unsigned destination, unsigned source, int wide) {
+    return (wide ? UINT32_C(0xaa0003e0) : UINT32_C(0x2a0003e0)) |
+           (uint32_t)source << 16 | destination;
+}
+#endif
+
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
 }
@@ -615,7 +636,8 @@ static SkrAarch64EmitStatus preflight_machine(
 
     memset(plan, 0, offsetof(MachinePlan, late_def));
     plan_late_flag_values(program, plan);
-    plan->frame_size = (program->value_count * 8 + 15) & ~(size_t)15;
+    /* With static registers the trampoline reserves the slots once. */
+    plan->frame_size = AARCH64_STATIC_REGS ? 0 : (program->value_count * 8 + 15) & ~(size_t)15;
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
     size_t words = 3 + plan->adjust_words;
     PendingFlags pending = {0, {0}}; /* mirrors the emission loop */
@@ -671,6 +693,8 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = 2;
             break;
         case USIR_OP_GET_REGISTER_SLICE:
+            emitted = AARCH64_STATIC_REGS ? 2 : 3;
+            break;
         case USIR_OP_ZERO_EXTEND:
             emitted = 3;
             break;
@@ -678,7 +702,7 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = instruction->type.bits == 16 ? 4 : 3;
             break;
         case USIR_OP_SET_REGISTER_SLICE:
-            emitted = 4;
+            emitted = AARCH64_STATIC_REGS ? 2 : 4;
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
@@ -1033,10 +1057,15 @@ static void emit_machine_get_register(
     size_t register_offset =
         (size_t)instruction->auxiliary * sizeof(uint64_t);
     unsigned wide = instruction->type.bits == 64;
+#if AARCH64_STATIC_REGS
+    (void)register_offset;
+    emit_word(output, offset, move_word(9, guest_home[instruction->auxiliary & 15u], (int)wide));
+#else
     emit_word(output, offset,
               memory_unsigned_word(wide ? UINT32_C(0xf9400000)
                                         : UINT32_C(0xb9400000),
                                    9, 17, register_offset, 2 + wide));
+#endif
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
@@ -1045,9 +1074,14 @@ static void emit_machine_set_register(
     size_t register_offset =
         (size_t)instruction->auxiliary * sizeof(uint64_t);
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
+#if AARCH64_STATIC_REGS
+    (void)register_offset;
+    emit_word(output, offset, move_word(guest_home[instruction->auxiliary & 15u], 9, 1));
+#else
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
                                    register_offset, 3));
+#endif
 }
 
 static uint32_t ubfm_word(unsigned bits, unsigned destination,
@@ -1081,8 +1115,14 @@ static void emit_machine_get_register_slice(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
     const size_t reg = (size_t)instruction->auxiliary * sizeof(uint64_t);
     const unsigned low = (unsigned)instruction->immediate;
+#if AARCH64_STATIC_REGS
+    (void)reg;
+    emit_word(output, offset, ubfm_word(64, 9, guest_home[instruction->auxiliary & 15u], low,
+                                        low + instruction->type.bits - 1));
+#else
     emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 9, 17, reg, 3));
     emit_word(output, offset, ubfm_word(64, 9, 9, low, low + instruction->type.bits - 1));
+#endif
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
@@ -1090,11 +1130,18 @@ static void emit_machine_set_register_slice(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction, unsigned bits) {
     const size_t reg = (size_t)instruction->auxiliary * sizeof(uint64_t);
     const unsigned rotate = (64u - (unsigned)instruction->immediate) & 63u;
+#if AARCH64_STATIC_REGS
+    (void)reg;
+    emit_spill_load(output, offset, 10, instruction->inputs[0]);
+    emit_word(output, offset, UINT32_C(0xb3400000) | rotate << 16 | (bits - 1) << 10 |
+                                UINT32_C(10) << 5 | guest_home[instruction->auxiliary & 15u]);
+#else
     emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 9, 17, reg, 3));
     emit_spill_load(output, offset, 10, instruction->inputs[0]);
     emit_word(output, offset, UINT32_C(0xb3400000) | rotate << 16 | (bits - 1) << 10 |
                                 UINT32_C(10) << 5 | 9u); /* bfi x9,x10,#low,#bits */
     emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9000000), 9, 17, reg, 3));
+#endif
 }
 
 static uint32_t branch_word(size_t source_offset, size_t target_offset) {
@@ -1590,18 +1637,29 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
     emit_word(output, offset, UINT32_C(0xa90223e7));                 /* stp x7,x8,[sp,#32] */
     emit_word(output, offset, UINT32_C(0xa9033fee));                 /* stp x14,x15,[sp,#48] */
     emit_word(output, offset, UINT32_C(0xa9bf7bf1));                 /* stp x17,x30,[sp,#-16]! */
+#if AARCH64_STATIC_REGS
+    emit_word(output, offset, UINT32_C(0xa9bf0be1));                 /* stp x1,x2,[sp,#-16]! */
+    emit_word(output, offset, UINT32_C(0xa9bf03f2));                 /* stp x18,x0,[sp,#-16]! */
+#endif
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 0, 17,
                                    AARCH64_MACHINE_MISS_CONTEXT_OFFSET, 3));
     emit_word(output, offset, UINT32_C(0xaa0903e1));                 /* mov x1,x9 */
     emit_word(output, offset, UINT32_C(0x52800002) | info << 5);     /* movz w2,#info */
     emit_word(output, offset, UINT32_C(0xd63f0200));                 /* blr x16 */
+#if AARCH64_STATIC_REGS
+    emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
+    emit_word(output, offset, UINT32_C(0xa8c103f2));                 /* ldp x18,x0,[sp],#16 */
+    emit_word(output, offset, UINT32_C(0xa8c10be1));                 /* ldp x1,x2,[sp],#16 */
+#endif
     emit_word(output, offset, UINT32_C(0xa8c17bf1));                 /* ldp x17,x30,[sp],#16 */
     emit_word(output, offset, UINT32_C(0xa9411be5));                 /* ldp x5,x6,[sp,#16] */
     emit_word(output, offset, UINT32_C(0xa94223e7));                 /* ldp x7,x8,[sp,#32] */
     emit_word(output, offset, UINT32_C(0xa9433fee));                 /* ldp x14,x15,[sp,#48] */
     emit_word(output, offset, UINT32_C(0xa8c413e3));                 /* ldp x3,x4,[sp],#64 */
+#if !AARCH64_STATIC_REGS
     emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
+#endif
     const int64_t back = ((int64_t)hit - (int64_t)*offset) / 4;
     emit_word(output, offset,
               UINT32_C(0xb5000000) | ((uint32_t)back & 0x7ffffu) << 5 | 12u); /* cbnz x12,hit */
@@ -2462,7 +2520,11 @@ static void classify_failure(const UsirProgram *program, const MachinePlan *plan
  * path's place in the text; side paths follow the order of their branches. */
 static void keep_in_registers(uint8_t *code, size_t hot, size_t size) {
 #ifndef SKR_AARCH64_NO_REGALLOC
+#if AARCH64_STATIC_REGS
+    static const uint8_t pool[] = {0, 3, 4, 5, 6, 15};
+#else
     static const uint8_t pool[] = {3, 4, 5, 6, 7, 8, 15};
+#endif
     enum { SLOTS = 512, POOL = sizeof pool };
     uint16_t last[SLOTS];
     uint8_t home[SLOTS];
@@ -2675,6 +2737,7 @@ static size_t peep_target(uint32_t w, int width, size_t at) {
 
 /* What the pass needs about one word, decoded once: translation time counts.
  * Only x9-x11 need liveness, kept as three bits. */
+#if !AARCH64_STATIC_REGS
 typedef struct PeepWord {
     uint32_t writes;
     uint16_t target; /* of a branch, in words */
@@ -2701,6 +2764,432 @@ static void peep_record(PeepWord *word, uint32_t w) {
     word->stop = i.reads == UINT32_MAX; /* may also write anything */
 }
 
+#endif
+
+#if AARCH64_STATIC_REGS
+/* The clean-up for code with static guest registers. The same facts as the pass
+ * above, over all registers: moves between a value and its guest home are
+ * propagated or folded into the instruction that made the value, constants go
+ * into the immediate field and a flag test that only feeds a branch becomes the
+ * branch. Nothing is reordered; a word that goes becomes a NOP. */
+typedef struct Peep {
+    uint32_t words;
+    uint32_t w[PEEP_MAX];
+    PeepInsn i[PEEP_MAX];
+    uint16_t target[PEEP_MAX];
+    uint8_t label[PEEP_MAX + 1];
+    uint32_t live[PEEP_MAX + 1];
+} Peep;
+
+/* The bits of guest_home. */
+static const uint32_t guest_home_mask = UINT32_C(0x3ffc0186);
+static uint32_t home_mask(void) { return guest_home_mask; }
+
+static void peep_set(Peep *p, size_t at, uint32_t w) {
+    p->w[at] = w;
+    p->i[at] = peep_decode(w);
+    /* The guest's registers are read by whatever the block leaves for. */
+    if ((w & 0xfffffc1fu) == 0xd65f0000u || (w & 0xfffffc1fu) == 0xd61f0000u)
+        p->i[at].reads |= home_mask();
+}
+
+static void peep_drop(Peep *p, size_t at) { peep_set(p, at, PEEP_NOP); }
+
+static void peep_liveness(Peep *p) {
+    memset(p->live, 0, (p->words + 1) * sizeof p->live[0]);
+    for (int changed = 1; changed;) {
+        changed = 0;
+        for (size_t at = p->words; at--;) {
+            const PeepInsn *i = &p->i[at];
+            uint32_t out = i->falls ? p->live[at + 1] : 0;
+            if (i->branch) out |= p->live[p->target[at]];
+            const uint32_t in = i->reads | (out & ~(i->reads == UINT32_MAX ? 0 : i->writes));
+            changed |= in != p->live[at];
+            p->live[at] = in;
+        }
+    }
+}
+
+/* What is live after the word, on either way out of it. */
+static uint32_t peep_after(const Peep *p, size_t at) {
+    uint32_t out = p->i[at].falls ? p->live[at + 1] : 0;
+    if (p->i[at].branch) out |= p->live[p->target[at]];
+    return out;
+}
+
+/* The word before `at` in the same straight line, or words. */
+static size_t peep_before(const Peep *p, size_t at) {
+    while (at && !p->label[at]) {
+        if (p->w[--at] != PEEP_NOP) return at;
+    }
+    return p->words;
+}
+
+static size_t peep_next(const Peep *p, size_t at) {
+    while (++at < p->words && !p->label[at]) {
+        if (p->w[at] != PEEP_NOP) return at;
+    }
+    return p->words;
+}
+
+/* mov xD,xS or wD,wS. */
+static int peep_any_move(uint32_t w, unsigned *to, unsigned *from, int *wide) {
+    if ((w & 0x7fe0ffe0u) != 0x2a0003e0u) return 0;
+    *to = w & 31u;
+    *from = w >> 16 & 31u;
+    *wide = (int)(w >> 31);
+    return *to != 31 && *from != 31;
+}
+
+/* movz xD,#imm or the W form, without a shift. */
+static int peep_small_constant(uint32_t w, unsigned *to, uint32_t *value) {
+    if ((w & 0x7fe00000u) != 0x52800000u) return 0;
+    *to = w & 31u;
+    *value = w >> 5 & 0xffffu;
+    return *to != 31;
+}
+
+/* Data processing on registers or immediates, not the 64-bit forms. */
+static int peep_word_operation(uint32_t w) {
+    return !(w >> 31) && ((w & 0x0e000000u) == 0x0a000000u || (w & 0x1c000000u) == 0x10000000u);
+}
+
+/* What is known at a point: that a register, or one of the first spill slots,
+ * holds a copy of another register (W: of its low half, zero extended) or a
+ * small constant. A forward data-flow over the block's paths, then every read
+ * is rewritten to the oldest name, a constant into the immediate field. */
+enum { PEEP_SLOTS = 40, PEEP_FACTS = 31 + PEEP_SLOTS };
+#define FACT_COPY 0x100000u /* above any constant's bits */
+#define FACT_WCOPY 0x200000u
+#define FACT_CONSTANT 0x10000u
+
+static int peep_slot(uint32_t w, unsigned *slot, int *load) {
+    if ((w & 0xffc003e0u) != 0xf90003e0u && (w & 0xffc003e0u) != 0xf94003e0u) return 0;
+    *slot = w >> 10 & 0xfffu;
+    *load = (int)(w >> 22 & 1u);
+    return *slot < PEEP_SLOTS;
+}
+
+static void peep_transfer(const Peep *p, size_t at, uint32_t *fact) {
+    const uint32_t w = p->w[at];
+    const PeepInsn *i = &p->i[at];
+    unsigned slot = 0, to = 31, from;
+    int load = 0, wide;
+    uint32_t value, made = 0;
+    /* Word 0 is mov x17,x0, which a chained entry skips: x17 is no copy. */
+    if (!at || i->reads == UINT32_MAX) {
+        memset(fact, 0, PEEP_FACTS * sizeof fact[0]);
+        return;
+    }
+    const int spill = peep_slot(w, &slot, &load);
+    if (spill && !load) {
+        const unsigned rt = w & 31u;
+        fact[31 + slot] = rt == 31 ? FACT_CONSTANT : fact[rt] ? fact[rt] : FACT_COPY | rt;
+        return;
+    }
+    if (spill) {
+        to = w & 31u;
+        made = fact[31 + slot];
+    } else if (peep_any_move(w, &to, &from, &wide)) {
+        made = fact[from] ? fact[from] : FACT_COPY | from;
+        if (!wide && made & FACT_COPY) made = FACT_WCOPY | (made & 31u);
+    } else if (peep_small_constant(w, &to, &value)) {
+        made = FACT_CONSTANT | value;
+    } else
+        to = 31;
+    for (uint32_t written = i->writes; written; written &= written - 1) {
+        const unsigned r = (unsigned)__builtin_ctz(written);
+        if (r >= 31) break;
+        fact[r] = 0;
+        for (unsigned k = 0; k < PEEP_FACTS; ++k)
+            if (fact[k] & (FACT_COPY | FACT_WCOPY) && (fact[k] & 31u) == r) fact[k] = 0;
+    }
+    if (to < 31 && made && !(made & (FACT_COPY | FACT_WCOPY) && (made & 31u) == to))
+        fact[to] = made;
+    /* A guest home outlives the scratch register it was written from: name the
+     * value by the home from here on. */
+    if (!spill && to < 31 && made & FACT_COPY && guest_home_mask >> to & 1u &&
+        !(guest_home_mask >> (made & 31u) & 1u)) {
+        const uint32_t scratch = made;
+        for (unsigned k = 0; k < PEEP_FACTS; ++k)
+            if (fact[k] == scratch) fact[k] = FACT_COPY | to;
+        fact[scratch & 31u] = FACT_COPY | to;
+        fact[to] = 0;
+    }
+}
+
+static uint32_t peep_rewrite(const Peep *p, size_t at, const uint32_t *fact) {
+    uint32_t w = p->w[at];
+    const PeepInsn *i = &p->i[at];
+    unsigned slot, d, f;
+    int load, wide;
+    if (i->reads == UINT32_MAX) return w;
+    if (peep_slot(w, &slot, &load) && load) {
+        const uint32_t have = fact[31 + slot];
+        d = w & 31u;
+        if (have & FACT_CONSTANT) return 0x52800000u | (have & 0xffffu) << 5 | d;
+        if (have & FACT_COPY) return 0xaa0003e0u | (have & 31u) << 16 | d;
+        if (have & FACT_WCOPY) return 0x2a0003e0u | (have & 31u) << 16 | d;
+        return w;
+    }
+    if (peep_any_move(w, &d, &f, &wide)) {
+        const uint32_t have = fact[f];
+        if (have & FACT_CONSTANT) return 0x52800000u | (have & 0xffffu) << 5 | d;
+        if (have & FACT_COPY) return (w & ~(31u << 16)) | (have & 31u) << 16;
+        if (have & FACT_WCOPY) return 0x2a0003e0u | (have & 31u) << 16 | d;
+        return w;
+    }
+    const uint8_t rename = i->rename;
+    static const struct { uint8_t flag, shift; } field[] = {
+        {PEEP_RN, 5}, {PEEP_RM, 16}, {PEEP_RA, 10}, {PEEP_RT, 0}};
+    for (unsigned k = 0; k < 4; ++k) {
+        const unsigned r = w >> field[k].shift & 31u;
+        if (!(rename & field[k].flag) || r == 31) continue;
+        const uint32_t have = fact[r];
+        const int word_store = field[k].flag == PEEP_RT && (w & 0x3b000000u) == 0x39000000u &&
+                               (w >> 30) != 3u && !(w >> 22 & 3u);
+        if (have & FACT_COPY || (have & FACT_WCOPY && (peep_word_operation(w) || word_store)))
+            w = (w & ~(31u << field[k].shift)) | (have & 31u) << field[k].shift;
+    }
+    /* Constants in the second source of an unshifted register form. */
+    const unsigned rd = w & 31u, rn = w >> 5 & 31u, rm = w >> 16 & 31u;
+    if (rm != 31 && fact[rm] & FACT_CONSTANT) {
+        const uint32_t value = fact[rm] & 0xffffu;
+        if ((w & 0x1f20fc00u) == 0x0b000000u && value < 4096u && rn != 31u &&
+            (rd != 31u || (w >> 29 & 1u))) /* add, sub, adds, subs */
+            w = (w & 0xe0000000u) | 0x11000000u | value << 10 | rn << 5 | rd;
+        else if ((w & 0x7fe0fc00u) == 0x4a000000u && value == 1u && rn != 31u && rd != 31u)
+            w = (w >> 31 ? 0xd2400000u : 0x52000000u) | rn << 5 | rd; /* eor #1 */
+    }
+    return w;
+}
+
+/* Meet of the facts arriving at a join; returns whether it changed. */
+static int peep_meet(uint32_t *join, uint8_t *reached, const uint32_t *fact) {
+    if (!*reached) {
+        *reached = 1;
+        memcpy(join, fact, PEEP_FACTS * sizeof fact[0]);
+        return 1;
+    }
+    int changed = 0;
+    for (unsigned f = 0; f < PEEP_FACTS; ++f)
+        if (join[f] && join[f] != fact[f]) {
+            join[f] = 0;
+            changed = 1;
+        }
+    return changed;
+}
+
+static void peep_propagate(Peep *p) {
+    /* Facts are kept only where paths join; a block with more joins than this
+     * is left as it is. */
+    enum { PEEP_JOINS = 96 };
+    uint32_t join[PEEP_JOINS][PEEP_FACTS], fact[PEEP_FACTS];
+    uint8_t number[PEEP_MAX + 1], reached[PEEP_JOINS];
+    const size_t words = p->words;
+    unsigned joins = 0;
+    for (size_t at = 0; at < words; ++at)
+        if (p->label[at]) {
+            if (joins == PEEP_JOINS) return;
+            number[at] = (uint8_t)joins++;
+        }
+    memset(reached, 0, sizeof reached);
+    for (int rewrite = 0, changed = 1; rewrite < 2;) {
+        if (!changed) rewrite = 1;
+        changed = 0;
+        int running = 1;
+        memset(fact, 0, sizeof fact);
+        for (size_t at = 0; at < words; ++at) {
+            if (p->label[at]) {
+                uint32_t *const in = join[number[at]];
+                if (running) changed |= peep_meet(in, &reached[number[at]], fact);
+                running = reached[number[at]];
+                if (running) memcpy(fact, in, sizeof fact);
+            }
+            if (!running) continue;
+            const PeepInsn before = p->i[at];
+            if (rewrite && at) {
+                const uint32_t w = peep_rewrite(p, at, fact);
+                if (w != p->w[at]) {
+                    peep_transfer(p, at, fact);
+                    peep_set(p, at, w);
+                } else
+                    peep_transfer(p, at, fact);
+            } else
+                peep_transfer(p, at, fact);
+            if (before.branch && p->target[at] < words) {
+                const unsigned to = number[p->target[at]];
+                changed |= peep_meet(join[to], &reached[to], fact);
+            }
+            if (!before.falls) running = 0;
+        }
+        if (rewrite) rewrite = 2;
+    }
+    /* A slot nobody loads any more need not be stored. */
+    uint64_t loaded = 0;
+    for (size_t at = 1; at < words; ++at) {
+        unsigned slot;
+        int load;
+        if (peep_slot(p->w[at], &slot, &load) && load) loaded |= UINT64_C(1) << slot;
+    }
+    for (size_t at = 1; at < words; ++at) {
+        unsigned slot;
+        int load;
+        if (peep_slot(p->w[at], &slot, &load) && !load && !(loaded >> slot & 1u)) peep_drop(p, at);
+    }
+}
+
+/* op X,...; mov D,X  ->  op D,...; (mov X,D while X is still wanted) */
+static void peep_retarget(Peep *p) {
+    const uint32_t homes = home_mask();
+    peep_liveness(p);
+    for (size_t at = 1; at < p->words; ++at) {
+        unsigned to, from;
+        int wide;
+        if (!peep_any_move(p->w[at], &to, &from, &wide) || to == from) continue;
+        const size_t made = peep_before(p, at);
+        if (made >= p->words || !p->i[made].retarget ||
+            p->i[made].writes != UINT32_C(1) << from || (p->w[made] & 31u) != from)
+            continue;
+        if (!wide && p->w[made] >> 31) continue; /* the copy also cleared bits 32..63 */
+        const int wanted = (peep_after(p, at) >> from & 1u) != 0;
+        if (wanted && (homes >> from & 1u || !wide)) continue;
+        peep_set(p, made, (p->w[made] & ~31u) | to);
+        if (wanted)
+            peep_set(p, at, 0xaa0003e0u | to << 16 | from);
+        else
+            peep_drop(p, at);
+        peep_liveness(p);
+    }
+}
+
+/* Moves, constants and flag-free arithmetic whose result nobody reads. */
+static void peep_dead(Peep *p) {
+    for (int changed = 1; changed;) {
+        changed = 0;
+        peep_liveness(p);
+        for (size_t at = 1; at < p->words; ++at) {
+            const uint32_t w = p->w[at];
+            unsigned to, from;
+            uint32_t value;
+            int wide;
+            const unsigned rd = w & 31u;
+            const int pure =
+                peep_small_constant(w, &to, &value) || peep_any_move(w, &to, &from, &wide) ||
+                ((w & 0x3f000000u) == 0x11000000u) ||                 /* add, sub imm */
+                ((w & 0x3f200000u) == 0x0b000000u) ||                 /* add, sub reg */
+                ((w & 0x1f000000u) == 0x0a000000u && (w >> 29 & 3u) != 3u) || /* and, orr, eor */
+                ((w & 0x7fe00c00u) == 0x1a800000u) || ((w & 0x7fe00c00u) == 0x1a800400u) ||
+                ((w & 0x7f800000u) == 0x53000000u);                   /* ubfm */
+            if (!pure || rd == 31u || peep_after(p, at) >> rd & 1u) continue;
+            peep_drop(p, at);
+            changed = 1;
+        }
+    }
+}
+
+/* cset wT,c; eor wU,wT,#1 -> cset wU,!c, and a cset read only by the branch
+ * after it becomes b.cond. sub X,A,B; cmp X,#0 before eq or ne is one subs. */
+static void peep_conditions(Peep *p) {
+    peep_liveness(p);
+    for (size_t at = 1; at < p->words; ++at) {
+        const uint32_t w = p->w[at];
+        if ((w & 0xffff0fe0u) == 0x1a9f07e0u) { /* cset wT,cond (inverted in 12..15) */
+            const unsigned t = w & 31u;
+            const size_t next = peep_next(p, at);
+            if (next >= p->words) continue;
+            const uint32_t n = p->w[next];
+            if ((n & 0xfffffc00u) == 0x52000000u && (n >> 5 & 31u) == t &&
+                (n & 31u) != 31u) {
+                peep_set(p, next, ((w ^ 0x1000u) & ~31u) | (n & 31u));
+                peep_liveness(p);
+                if ((n & 31u) != t && !(peep_after(p, at) >> t & 1u)) peep_drop(p, at);
+            } else if ((n & 0x7e00001fu) == (0x34000000u | t) && !(peep_after(p, next) >> t & 1u)) {
+                const unsigned condition = (w >> 12 & 15u) ^ 1u;
+                const unsigned branch_if = n >> 24 & 1u ? condition : condition ^ 1u; /* cbnz : cbz */
+                peep_set(p, next, 0x54000000u | (n & 0x00ffffe0u) | branch_if);
+                peep_drop(p, at);
+                peep_liveness(p);
+            }
+        }
+    }
+    for (size_t at = 1; at < p->words; ++at) {
+        const uint32_t w = p->w[at];
+        if ((w & 0x7fc0001fu) != 0x7100001fu || (w >> 10 & 0xfffu)) continue; /* cmp X,#0 */
+        const unsigned x = w >> 5 & 31u;
+        const size_t made = peep_before(p, at), next = peep_next(p, at);
+        if (made >= p->words || next >= p->words) continue;
+        const uint32_t m = p->w[made], n = p->w[next];
+        const unsigned condition =
+            (n & 0xff000010u) == 0x54000000u ? n & 15u
+            : (n & 0xffff0fe0u) == 0x1a9f07e0u ? (n >> 12 & 15u) ^ 1u : 15u;
+        if (condition > 1u) continue; /* only eq and ne: Z agrees, C and V need not */
+        /* sub or subs, register or immediate, same width, writing X */
+        if (x == 31u || (m & 31u) != x || (m >> 31) != (w >> 31) ||
+            !((m & 0x5f20fc00u) == 0x4b000000u || (m & 0x5fc00000u) == 0x51000000u))
+            continue;
+        if ((m & 0x5f000000u) == 0x51000000u && (m >> 5 & 31u) == 31u) continue;
+        peep_set(p, made, m | 0x20000000u);
+        peep_drop(p, at);
+        peep_liveness(p);
+        if (!(peep_after(p, made) >> x & 1u)) peep_set(p, made, p->w[made] | 31u);
+    }
+}
+
+static int peep_load(Peep *p, const uint8_t *code, size_t words) {
+    p->words = (uint32_t)words;
+    memset(p->label, 0, words + 1);
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t w;
+        memcpy(&w, code + at * 4, 4);
+        peep_set(p, at, w);
+        if (p->i[at].pinned) return 0;
+        if (p->i[at].branch) {
+            const size_t target = peep_target(w, p->i[at].branch, at);
+            if (target > words) return 0;
+            p->target[at] = (uint16_t)target;
+            p->label[target] = 1;
+        }
+    }
+    return 1;
+}
+
+size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
+    const size_t words = size / 4;
+    if (!words || words > PEEP_MAX) return size;
+    Peep peep; /* about 200 KiB of stack */
+    Peep *const p = &peep;
+    if (!peep_load(p, code, words)) return size;
+    peep_propagate(p);
+    peep_dead(p);
+    for (int round = 0; round < 2; ++round) {
+        peep_retarget(p);
+        peep_propagate(p);
+        peep_dead(p);
+        peep_conditions(p);
+        peep_dead(p);
+    }
+    uint16_t moved[PEEP_MAX + 1];
+    size_t kept = 0;
+    for (size_t at = 0; at < words; ++at) {
+        moved[at] = (uint16_t)kept;
+        kept += p->w[at] != PEEP_NOP;
+    }
+    moved[words] = (uint16_t)kept;
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t w = p->w[at];
+        if (w == PEEP_NOP) continue;
+        if (p->i[at].branch) {
+            const unsigned shift = p->i[at].branch == 26 ? 0 : 5;
+            const uint32_t mask = (UINT32_C(1) << p->i[at].branch) - 1;
+            const uint32_t offset = (uint32_t)(moved[p->target[at]] - moved[at]) & mask;
+            w = (w & ~(mask << shift)) | offset << shift;
+        }
+        memcpy(code + (size_t)moved[at] * 4, &w, 4);
+    }
+    return kept * 4;
+}
+#else
 size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     const size_t words = size / 4;
     if (!words || words > PEEP_MAX) return size;
@@ -2801,6 +3290,7 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     }
     return kept * 4;
 }
+#endif
 
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program, uint8_t *output, size_t output_capacity,

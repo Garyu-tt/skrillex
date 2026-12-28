@@ -110,6 +110,11 @@ SkrNativeCodeStatus skr_native_code_release(
 const char *skr_native_code_status_name(SkrNativeCodeStatus status);
 const char *skr_native_code_capability_name(SkrNativeCodeCapability capability);
 
+#ifdef SKR_AARCH64_STATIC_REGS
+/* Runs code emitted with static guest registers (native_code.c). */
+UsirStatus skr_aarch64_static_enter(UsirMachine *machine, const void *code);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
