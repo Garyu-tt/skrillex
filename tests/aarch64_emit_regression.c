@@ -448,6 +448,30 @@ static void rejection_fixture(void) {
            SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
     assert(result.code_size == 12 && zero_capacity[0] == 0xa5);
 
+    /* Stateful emission applies the same NULL/capacity contract. */
+    UsirProgram stateful_program;
+    usir_program_init(&stateful_program);
+    UsirValue stateful_value = constant(&stateful_program, i32, 7);
+    assert(stateful_value);
+    assert(usir_emit_effect(&stateful_program, USIR_OP_SET_REGISTER,
+                            &stateful_value, 1, 0, 0) == USIR_STATUS_OK);
+    dispatch_to(&stateful_program, UINT32_C(0x1234));
+    uint8_t stateful_canary[1] = {0x6b};
+    SkrAarch64EmitResult stateful_result;
+    assert(skr_aarch64_emit_machine(&stateful_program, stateful_canary, 1,
+                                    &stateful_result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(stateful_result.code_size > 0 && stateful_canary[0] == 0x6b);
+    assert(skr_aarch64_emit_machine(&stateful_program, NULL, 1,
+                                    &stateful_result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(stateful_result.code_size == 0 &&
+           stateful_result.failing_instruction == SIZE_MAX &&
+           stateful_result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit_machine(&stateful_program, NULL, 1, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    usir_program_free(&stateful_program);
+
     /* NULL output is valid only for a zero-capacity sizing query. */
     assert(skr_aarch64_emit(&program, NULL, 1, &result) ==
            SKR_AARCH64_EMIT_INVALID_ARGUMENT);
@@ -566,12 +590,34 @@ static void stateful_rejection_fixture(void) {
     assert(usir_emit_effect(&capacity_program, USIR_OP_SET_REGISTER,
                             &capacity_value, 1, 0, 0) == USIR_STATUS_OK);
     dispatch_to(&capacity_program, UINT32_C(0x1234));
+    /* Stateful sizing-only mode must accept the same NULL/zero pair. */
+    SkrAarch64EmitResult stateful_sizing;
+    assert(skr_aarch64_emit_machine(&capacity_program, NULL, 0,
+                                    &stateful_sizing) ==
+           SKR_AARCH64_EMIT_OK);
+    assert(stateful_sizing.code_size > 0);
+    assert(skr_aarch64_emit_machine(&capacity_program, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_OK);
+    uint8_t *stateful_exact = malloc(stateful_sizing.code_size);
+    assert(stateful_exact);
+    memset(stateful_exact, 0x5a, stateful_sizing.code_size);
+    assert(skr_aarch64_emit_machine(&capacity_program, stateful_exact,
+                                    stateful_sizing.code_size, NULL) ==
+           SKR_AARCH64_EMIT_OK);
+    free(stateful_exact);
+
     uint8_t zero_capacity[1] = {0x5a};
     SkrAarch64EmitResult capacity_result;
     assert(skr_aarch64_emit_machine(&capacity_program, zero_capacity, 0,
                                     &capacity_result) ==
            SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
     assert(capacity_result.code_size > 0 && zero_capacity[0] == 0x5a);
+    /* Optional diagnostics must not change zero-capacity rejection. */
+    uint8_t zero_capacity_without_result[1] = {0x6b};
+    assert(skr_aarch64_emit_machine(&capacity_program,
+                                    zero_capacity_without_result, 0, NULL) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(zero_capacity_without_result[0] == 0x6b);
     usir_program_free(&capacity_program);
 
     UsirValue thread_id = usir_emit_value(
