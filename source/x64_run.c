@@ -4759,6 +4759,14 @@ static __attribute__((noinline)) int run_resident_block(
                                   : (const void *)no_load_table;
     next->store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
                                    : (const void *)no_load_table;
+#ifdef SKR_DIRECT_GUEST_PROTO
+        {
+            const uint8_t *zero = NULL;
+            if (skr_machine_ram_span(space->machine, 0, 4096, SKR_MACHINE_READ, &zero) ==
+                SKR_MACHINE_OK)
+                next->load_table = next->store_table = zero;
+        }
+#endif
     next->side_exit_retired = 0;
     next->miss_context = (void *)space;
     next->miss_handler = inline_tlb_miss;
@@ -5561,6 +5569,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                      : (const void *)no_load_table;
         next.store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
                                       : (const void *)no_load_table;
+#ifdef SKR_DIRECT_GUEST_PROTO
+        {
+            const uint8_t *zero = NULL;
+            if (skr_machine_ram_span(space->machine, 0, 4096, SKR_MACHINE_READ, &zero) ==
+                SKR_MACHINE_OK)
+                next.load_table = next.store_table = zero;
+        }
+#endif
         next.side_exit_retired = 0;
         next.miss_context = (void *)space;
         next.miss_handler = inline_tlb_miss;

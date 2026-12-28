@@ -15,6 +15,14 @@
 
 #define SKR_AARCH64_TLB_PROBE_ENTRIES 256u
 #define SKR_AARCH64_TLB_PROBE_MAX_WORDS 9u
+/* SKR_DIRECT_GUEST_PROTO, measurement only: "table" holds the host address of
+ * guest address 0 and nothing is checked. No protection, no faults, no write
+ * detection; only for finding out what a checked design could gain at most. */
+#ifdef SKR_DIRECT_GUEST_PROTO
+#define SKR_AARCH64_TLB_PROBE_WORDS(bytes) 1u
+#else
+#define SKR_AARCH64_TLB_PROBE_WORDS(bytes) ((bytes) > 1 ? 9u : 8u)
+#endif
 
 static inline uint32_t skr_tlb_probe_branch(uint32_t condition, size_t from, size_t to) {
     const int64_t distance = (int64_t)to - (int64_t)from;
@@ -27,6 +35,11 @@ static inline size_t skr_aarch64_emit_tlb_probe(uint32_t *code, size_t at, unsig
                                                 unsigned table, unsigned out, unsigned tmp1,
                                                 unsigned tmp2, unsigned bytes, unsigned cpl3,
                                                 size_t miss_word) {
+#ifdef SKR_DIRECT_GUEST_PROTO
+    (void)tmp1; (void)tmp2; (void)bytes; (void)cpl3; (void)miss_word;
+    code[at++] = UINT32_C(0x8b000000) | address << 16 | table << 5 | out; /* add out,table,addr */
+    return at;
+#endif
     code[at++] = UINT32_C(0xd34c4c00) | address << 5 | tmp1;              /* ubfx tmp1,addr,#12,#8 */
     code[at++] = UINT32_C(0x8b001000) | tmp1 << 16 | table << 5 | tmp1;   /* add tmp1,table,tmp1,lsl#4 */
     code[at++] = UINT32_C(0xa9400000) | out << 10 | tmp1 << 5 | tmp2;     /* ldp tmp2,out,[tmp1] */
