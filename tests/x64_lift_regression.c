@@ -1303,6 +1303,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            UINT64_MAX - UINT64_C(1));
     assert(usir_execute(program, &last_valid_machine, NULL) == USIR_STATUS_OK);
     assert(last_valid_ram[0] == 0x00 && last_valid_ram[1] == 0xc0);
+    assert(last_valid_machine.flags ==
+           (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) | FLAG(PARITY)));
+    assert(last_valid_machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
