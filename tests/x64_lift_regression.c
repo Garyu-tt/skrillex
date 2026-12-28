@@ -336,6 +336,8 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT64_C(0xdeadbeef98760010), 4, 0, 0);
     check_bit_scan_case(program, bsf_alias16, sizeof bsf_alias16, 9, 9, 16,
                         UINT64_C(0xdeadbeef98760000), 0, 1, 0);
+    check_bit_scan_case(program, bsr_alias16, sizeof bsr_alias16, 9, 9, 16,
+                        UINT64_C(0xcafebabe76540000), 0, 1, 0);
 
     check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
                         0, 0, 1, destination);
