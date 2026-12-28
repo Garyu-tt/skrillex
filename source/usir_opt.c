@@ -4,6 +4,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* A translator that runs these passes on its own lifter's output and has the
+ * emitter validate the result defines SKR_USIR_TRUSTED_PASSES: validating
+ * before every pass was a quarter of translation time. */
+static UsirStatus pass_input(const UsirProgram *program, char *error, size_t capacity) {
+#ifdef SKR_USIR_TRUSTED_PASSES
+    (void)error;
+    (void)capacity;
+    return program && program->instruction_count ? USIR_STATUS_OK : USIR_STATUS_INVALID_PROGRAM;
+#else
+    return usir_validate(program, error, capacity);
+#endif
+}
+
 static uint64_t width_mask(unsigned bits) {
     return bits >= 64 ? UINT64_MAX
                       : bits ? (UINT64_C(1) << bits) - 1 : 0;
@@ -206,7 +219,7 @@ UsirStatus skr_usir_fold_constants(UsirProgram *program,
     if (!result) result = &local_result;
     result->folded_instructions = 0;
     char error[192];
-    UsirStatus status = usir_validate(program, error, sizeof error);
+    UsirStatus status = pass_input(program, error, sizeof error);
     if (status != USIR_STATUS_OK) return status;
 
     unsigned char *known = calloc(program->value_count + 1, sizeof *known);
@@ -284,7 +297,7 @@ static int removable_value(UsirOpcode opcode) {
 
 UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed) {
     if (removed) *removed = 0;
-    UsirStatus status = usir_validate(program, NULL, 0);
+    UsirStatus status = pass_input(program, NULL, 0);
     if (status != USIR_STATUS_OK || !program->value_count) return status;
 
     UsirValue *live = calloc(program->value_count + 1, sizeof *live);
@@ -326,7 +339,7 @@ UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed)
  * equal to its low 32 bits. Nothing but these operations changes a register. */
 UsirStatus skr_usir_forward_registers(UsirProgram *program, size_t *forwarded) {
     if (forwarded) *forwarded = 0;
-    UsirStatus status = usir_validate(program, NULL, 0);
+    UsirStatus status = pass_input(program, NULL, 0);
     if (status != USIR_STATUS_OK || !program->value_count) return status;
 
     UsirValue *renamed = calloc((program->value_count + 1) * 2, sizeof *renamed);
@@ -417,7 +430,7 @@ static int blind_to_state(const UsirProgram *program, size_t index) {
 
 UsirStatus skr_usir_eliminate_dead_state(UsirProgram *program, size_t *removed) {
     if (removed) *removed = 0;
-    UsirStatus status = usir_validate(program, NULL, 0);
+    UsirStatus status = pass_input(program, NULL, 0);
     if (status != USIR_STATUS_OK) return status;
 
     /* Backwards: a flag or register is wanted until a whole write is passed. */
@@ -465,7 +478,7 @@ UsirStatus skr_usir_eliminate_dead_state(UsirProgram *program, size_t *removed) 
 
 UsirStatus skr_usir_forward_flags(UsirProgram *program, size_t *forwarded) {
     if (forwarded) *forwarded = 0;
-    UsirStatus status = usir_validate(program, NULL, 0);
+    UsirStatus status = pass_input(program, NULL, 0);
     if (status != USIR_STATUS_OK || !program->value_count) return status;
 
     UsirValue *renamed = calloc(program->value_count + 1, sizeof *renamed);

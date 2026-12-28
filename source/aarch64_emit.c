@@ -3601,7 +3601,7 @@ static int peep_word_operation(uint32_t w) {
 /* A block's facts are its 31 registers and the spill slots it uses, Peep.facts
  * of them. Behind them: the registers some copy may name, so that a write to
  * any other one need not look for copies of it. */
-enum { PEEP_SLOTS = 128, PEEP_STATE = 31 + PEEP_SLOTS + 1 };
+enum { PEEP_SLOTS = 128, PEEP_STATE = ((31 + PEEP_SLOTS + 7) & ~7) + 1 };
 #define FACT_COPY 0x100000u /* above any constant's bits */
 #define FACT_WCOPY 0x200000u
 #define FACT_CONSTANT 0x10000u
@@ -3751,7 +3751,7 @@ static void peep_propagate(Peep *p) {
         int load;
         if (peep_slot(p->w[at], &slot, &load) && slot >= used) used = slot + 1u;
     }
-    p->facts = 31u + used;
+    p->facts = (31u + used + 7u) & ~7u; /* whole vectors in the loops below */
     for (int rewrite = 0, changed = 1; rewrite < 2;) {
         if (!changed) rewrite = 1;
         changed = 0;
