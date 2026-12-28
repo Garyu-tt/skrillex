@@ -443,6 +443,11 @@ static void rejection_fixture(void) {
     for (size_t index = 0; index < sizeof short_buffer; ++index)
         assert(short_buffer[index] == 0xa5);
 
+    uint8_t zero_capacity[1] = {0xa5};
+    assert(skr_aarch64_emit(&program, zero_capacity, 0, &result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(result.code_size == 12 && zero_capacity[0] == 0xa5);
+
     /* NULL output is valid only for a zero-capacity sizing query. */
     assert(skr_aarch64_emit(&program, NULL, 1, &result) ==
            SKR_AARCH64_EMIT_INVALID_ARGUMENT);
@@ -554,6 +559,21 @@ static void stateful_rejection_fixture(void) {
     assert(one);
     assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER, &one, 1, 0, 0) ==
            USIR_STATUS_OK);
+    UsirProgram capacity_program;
+    usir_program_init(&capacity_program);
+    UsirValue capacity_value = constant(&capacity_program, i32, 1);
+    assert(capacity_value);
+    assert(usir_emit_effect(&capacity_program, USIR_OP_SET_REGISTER,
+                            &capacity_value, 1, 0, 0) == USIR_STATUS_OK);
+    dispatch_to(&capacity_program, UINT32_C(0x1234));
+    uint8_t zero_capacity[1] = {0x5a};
+    SkrAarch64EmitResult capacity_result;
+    assert(skr_aarch64_emit_machine(&capacity_program, zero_capacity, 0,
+                                    &capacity_result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(capacity_result.code_size > 0 && zero_capacity[0] == 0x5a);
+    usir_program_free(&capacity_program);
+
     UsirValue thread_id = usir_emit_value(
         &program, USIR_OP_GPU_THREAD_ID, i32, NULL, 0, 0, 0);
     assert(thread_id);
