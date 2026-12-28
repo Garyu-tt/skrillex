@@ -795,8 +795,8 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         {0x7fff, 0x3fff, 0x05},
         {0x0002, 0x0001, 0x00},
     };
-    /* 66 41 D1 7C 24 1C: sar WORD PTR [r12+0x1c], 1 */
-    static const uint8_t bytes[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    /* 66 41 D1 7C 24 1D: unaligned sar WORD PTR [r12+0x1d], 1 */
+    static const uint8_t bytes[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1d};
     const uint64_t pc = UINT64_C(0xffffffff81462c14);
     SkrX64LiftResult lift;
     assert(skr_x64_lift_system_block(bytes, sizeof bytes, pc, 1, program, &lift) ==
@@ -808,8 +808,8 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
         uint8_t ram[40];
         memset(ram, 0xa5, sizeof ram);
-        ram[28] = (uint8_t)cases[sample].input;
-        ram[29] = (uint8_t)(cases[sample].input >> 8);
+        ram[29] = (uint8_t)cases[sample].input;
+        ram[30] = (uint8_t)(cases[sample].input >> 8);
         UsirMachine machine = {
             .registers = {[12] = 0},
             .flags = FLAG(DIRECTION),
@@ -817,11 +817,11 @@ static void check_system_word_memory_sar(UsirProgram *program) {
             .memory = ram,
             .memory_size = sizeof ram
         };
-        assert(skr_x64_memory_address(&lift.memory_access, &machine) == 28);
+        assert(skr_x64_memory_address(&lift.memory_access, &machine) == 29);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
-        const uint16_t observed = (uint16_t)ram[28] | (uint16_t)ram[29] << 8;
+        const uint16_t observed = (uint16_t)ram[29] | (uint16_t)ram[30] << 8;
         assert(observed == cases[sample].output);
-        assert(ram[27] == 0xa5 && ram[30] == 0xa5);
+        assert(ram[28] == 0xa5 && ram[31] == 0xa5);
         assert(machine.registers[12] == 0);
         assert(machine.flags & FLAG(DIRECTION));
         const uint64_t defined = ALL_FLAGS & ~FLAG(AUXILIARY);
@@ -835,7 +835,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(!(machine.flags & FLAG(OVERFLOW)));
     }
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
-    const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1d};
     const uint8_t fs_override[] = {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     assert(skr_x64_lift_system_block(locked, sizeof locked, pc, 1, program, &lift) ==
            USIR_STATUS_UNSUPPORTED);
