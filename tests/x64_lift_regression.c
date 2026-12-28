@@ -983,7 +983,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                                     sizeof negative_disp32_sarw, pc, 1,
                                     program, &lift) == USIR_STATUS_OK);
     assert(lift.bytes_consumed == sizeof negative_disp32_sarw &&
-           (int64_t)(int64_t)lift.memory_access.displacement == -INT64_C(0x12345678) &&
+           (int64_t)lift.memory_access.displacement == -INT64_C(0x12345678) &&
            lift.memory_access.base_register == 12 &&
            lift.memory_access.width == 2 &&
            lift.memory_access.is_read_modify_write &&
@@ -1014,7 +1014,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                                     sizeof minimum_disp32_sarw, pc, 1,
                                     program, &lift) == USIR_STATUS_OK);
     assert(lift.bytes_consumed == sizeof minimum_disp32_sarw &&
-           (int64_t)(int64_t)lift.memory_access.displacement == -INT64_C(0x80000000) &&
+           (int64_t)lift.memory_access.displacement == -INT64_C(0x80000000) &&
            lift.memory_access.base_register == 12 &&
            lift.memory_access.width == 2 &&
            lift.memory_access.is_read_modify_write &&
