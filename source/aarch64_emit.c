@@ -961,22 +961,43 @@ static inline uint32_t xmm_held_after(uint32_t held, const UsirInstruction *inst
 }
 
 #if AARCH64_GROUP_ACCESS
-/* A value as a root value plus a constant; a root of 0 marks a constant. */
+/* A value as a root value plus a constant; a root of 0 marks a constant.  Eight
+ * bytes, so that the pass over a block stays in the cache; an offset that does
+ * not fit is not tracked. */
 typedef struct Offset {
     uint32_t root;
-    uint64_t add;
+    int32_t add;
 } Offset;
 
+static int offset_sum(Offset *out, uint32_t root, int64_t add) {
+    if (add < INT32_MIN || add > INT32_MAX) return 0;
+    *out = (Offset){root, (int32_t)add};
+    return 1;
+}
+
 static void plan_access_groups(const UsirProgram *program, MachinePlan *plan) {
+    /* Most blocks have nothing to group, and translation time counts: look first
+     * for two accesses of one kind with no other between them, and for where the
+     * last access is. */
+    size_t end = 0;
+    int pairs = 0;
+    for (size_t index = 0, previous = 0; index < program->instruction_count; ++index) {
+        const unsigned op = program->instructions[index].opcode;
+        if (op != USIR_OP_GUEST_LOAD && op != USIR_OP_GUEST_STORE) continue;
+        pairs |= op == previous;
+        previous = op;
+        end = index + 1;
+    }
+    if (!pairs) return;
     Offset value[SKR_AARCH64_MACHINE_MAX_SSA_VALUES + 1];
     Offset held[32];
     uint32_t fresh = SKR_AARCH64_MACHINE_MAX_SSA_VALUES;
     for (unsigned r = 0; r < 32; ++r) held[r] = (Offset){++fresh, 0};
-    for (uint32_t v = 0; v <= program->value_count; ++v) value[v] = (Offset){v, 0};
 
     /* The run being collected. */
     uint32_t first = 0, last = 0, members = 0, opcode = 0, root = 0;
-    uint64_t base = 0, guarded = 0;
+    uint64_t guarded = 0;
+    int64_t base = 0;
     int64_t low = 0, high = 0;
 #define CLOSE()                                                                     \
     do {                                                                            \
@@ -985,11 +1006,13 @@ static void plan_access_groups(const UsirProgram *program, MachinePlan *plan) {
                 first, last, (uint32_t)-low, (uint32_t)(high - low)};               \
         members = 0;                                                                \
     } while (0)
-    for (size_t index = 0; index < program->instruction_count; ++index) {
+    for (size_t index = 0; index < end; ++index) {
         const UsirInstruction *i = &program->instructions[index];
+        if (i->result) value[i->result] = (Offset){(uint32_t)i->result, 0};
         switch ((UsirOpcode)i->opcode) {
         case USIR_OP_CONSTANT:
-            value[i->result] = (Offset){0, i->immediate};
+            if ((int64_t)i->immediate >= INT32_MIN && (int64_t)i->immediate <= INT32_MAX)
+                value[i->result] = (Offset){0, (int32_t)i->immediate};
             break;
         case USIR_OP_GET_REGISTER:
             if (i->type.bits == 64) value[i->result] = held[i->auxiliary & 31u];
@@ -1006,11 +1029,11 @@ static void plan_access_groups(const UsirProgram *program, MachinePlan *plan) {
             const Offset a = value[i->inputs[0]], b = value[i->inputs[1]];
             if (i->type.bits != 64) break;
             if (i->opcode == USIR_OP_IADD && !b.root)
-                value[i->result] = (Offset){a.root, a.add + b.add};
+                offset_sum(&value[i->result], a.root, (int64_t)a.add + b.add);
             else if (i->opcode == USIR_OP_IADD && !a.root)
-                value[i->result] = (Offset){b.root, a.add + b.add};
+                offset_sum(&value[i->result], b.root, (int64_t)a.add + b.add);
             else if (i->opcode == USIR_OP_ISUB && !b.root)
-                value[i->result] = (Offset){a.root, a.add - b.add};
+                offset_sum(&value[i->result], a.root, (int64_t)a.add - b.add);
             break;
         }
         case USIR_OP_GUEST_LOAD:
@@ -1025,7 +1048,7 @@ static void plan_access_groups(const UsirProgram *program, MachinePlan *plan) {
             const Offset at = value[i->inputs[0]];
             const uint64_t guard = store ? guest_store_guarded(i) : 0;
             if (members && i->opcode == opcode && at.root == root && guard == guarded) {
-                const int64_t d = (int64_t)(at.add - base);
+                const int64_t d = (int64_t)at.add - base;
                 const int64_t l = d < low ? d : low;
                 const int64_t h = d + (int64_t)bytes > high ? d + (int64_t)bytes : high;
                 if (d > -AARCH64_GROUP_SPAN && d < AARCH64_GROUP_SPAN &&
