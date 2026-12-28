@@ -52,6 +52,11 @@ _Static_assert(SKR_AARCH64_MACHINE_MAX_SSA_VALUES * 8u <= 0x8000u, "static frame
 #define SKR_HOST_RETURN_OFFSET 480
 _Static_assert(offsetof(UsirMachine, host_return) == SKR_HOST_RETURN_OFFSET,
                "UsirMachine.host_return offset");
+#define SKR_MISS_CONTEXT_OFFSET 336
+#define SKR_MISS_HANDLER_OFFSET 344
+_Static_assert(offsetof(UsirMachine, miss_context) == SKR_MISS_CONTEXT_OFFSET &&
+                   offsetof(UsirMachine, miss_handler) == SKR_MISS_HANDLER_OFFSET,
+               "UsirMachine miss handler offsets");
 #define SKR_GUEST_HOMES(op) \
     " " op " x19,x20,[x17]\n"       " " op " x21,x22,[x17,#16]\n" \
     " " op " x23,x24,[x17,#32]\n"   " " op " x25,x26,[x17,#48]\n" \
@@ -110,6 +115,50 @@ __asm__(
     ".size skr_aarch64_flags_stub,.-skr_aarch64_flags_stub\n"
     ".popsection\n");
 
+/* A block's table miss. In: x17 the machine, x9 the guest linear address, w10
+ * what miss_handler calls info, x11 the block's x30. Out: x12 the host address,
+ * or zero when the block has to leave. Every register that holds something the
+ * block still needs survives, so each access costs it six words and not the
+ * whole save and restore. */
+__attribute__((visibility("hidden"))) void skr_aarch64_refill_stub(void);
+__asm__(
+    ".pushsection .text.skr_aarch64_refill_stub,\"ax\",%progbits\n"
+    ".balign 16\n"
+    ".global skr_aarch64_refill_stub\n"
+    ".hidden skr_aarch64_refill_stub\n"
+    ".type skr_aarch64_refill_stub,%function\n"
+    "skr_aarch64_refill_stub:\n"
+    " sub sp,sp,#128\n"
+    " stp x3,x4,[sp]\n"
+    " stp x5,x6,[sp,#16]\n"
+    " stp x7,x8,[sp,#32]\n"
+    " stp x14,x15,[sp,#48]\n"
+    " stp x17,x11,[sp,#64]\n"
+    " stp x1,x2,[sp,#80]\n"
+    " stp x18,x0,[sp,#96]\n"
+    " stp x29,x30,[sp,#112]\n"
+    " mov x12,xzr\n"
+    " ldr x16,[x17,#" SKR_STRING(SKR_MISS_HANDLER_OFFSET) "]\n"
+    " cbz x16,1f\n"
+    " ldr x0,[x17,#" SKR_STRING(SKR_MISS_CONTEXT_OFFSET) "]\n"
+    " mov x1,x9\n"
+    " mov w2,w10\n"
+    " blr x16\n"
+    " mov x12,x0\n"
+    "1:\n"
+    " ldp x3,x4,[sp]\n"
+    " ldp x5,x6,[sp,#16]\n"
+    " ldp x7,x8,[sp,#32]\n"
+    " ldp x14,x15,[sp,#48]\n"
+    " ldp x17,x11,[sp,#64]\n"
+    " ldp x1,x2,[sp,#80]\n"
+    " ldp x18,x0,[sp,#96]\n"
+    " ldp x29,x30,[sp,#112]\n"
+    " add sp,sp,#128\n"
+    " ret\n"
+    ".size skr_aarch64_refill_stub,.-skr_aarch64_refill_stub\n"
+    ".popsection\n");
+
 __attribute__((visibility("hidden")))
 UsirStatus skr_aarch64_static_enter_raw(UsirMachine *machine, const void *code);
 __asm__(
@@ -150,6 +199,7 @@ __asm__(
 
 UsirStatus skr_aarch64_static_enter(UsirMachine *machine, const void *code) {
     machine->flags_stub = skr_aarch64_flags_stub;
+    machine->refill_stub = skr_aarch64_refill_stub;
     const UsirStatus status = skr_aarch64_static_enter_raw(machine, code);
     if (machine->lazy_kind) skr_aarch64_materialize_flags(machine);
     return status;

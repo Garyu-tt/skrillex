@@ -39,7 +39,7 @@ enum {
     AARCH64_CHAIN_COUNT_WORDS = 0,
     AARCH64_CHAIN_LINK_WORDS = 0,
 #endif
-    AARCH64_GUEST_REFILL_WORDS = 18 + (AARCH64_STATIC_REGS ? 4 : 0),
+    AARCH64_GUEST_REFILL_WORDS = AARCH64_STATIC_REGS ? 6 : 18,
 #ifdef SKR_X64_VCPU_THREADS
     AARCH64_GUEST_ORDER_WORDS = 1, /* one dmb per guest load and store */
 #else
@@ -2326,6 +2326,17 @@ static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
  * through to the side exit that follows. A block is a leaf that keeps its
  * values in stack slots, so only x17 and x30 are live across the call. */
 static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, size_t hit) {
+#if AARCH64_STATIC_REGS
+    /* The registers are saved out of line, in refill_stub (native_code.c). The
+     * peephole pass knows this blr reads x9 to x11. */
+    emit_word(output, offset, UINT32_C(0xaa1e03eb));                 /* mov x11,x30 */
+    emit_word(output, offset, UINT32_C(0x5280000a) | info << 5);     /* movz w10,#info */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
+                                   (unsigned)offsetof(UsirMachine, refill_stub), 3));
+    emit_word(output, offset, UINT32_C(0xd63f0200));                 /* blr x16 */
+    emit_word(output, offset, UINT32_C(0xaa0b03fe));                 /* mov x30,x11 */
+#else
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
                                    AARCH64_MACHINE_MISS_HANDLER_OFFSET, 3));
@@ -2336,27 +2347,17 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
     emit_word(output, offset, UINT32_C(0xa90223e7));                 /* stp x7,x8,[sp,#32] */
     emit_word(output, offset, UINT32_C(0xa9033fee));                 /* stp x14,x15,[sp,#48] */
     emit_word(output, offset, UINT32_C(0xa9bf7bf1));                 /* stp x17,x30,[sp,#-16]! */
-#if AARCH64_STATIC_REGS
-    emit_word(output, offset, UINT32_C(0xa9bf0be1));                 /* stp x1,x2,[sp,#-16]! */
-    emit_word(output, offset, UINT32_C(0xa9bf03f2));                 /* stp x18,x0,[sp,#-16]! */
-#endif
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 0, 17,
                                    AARCH64_MACHINE_MISS_CONTEXT_OFFSET, 3));
     emit_word(output, offset, UINT32_C(0xaa0903e1));                 /* mov x1,x9 */
     emit_word(output, offset, UINT32_C(0x52800002) | info << 5);     /* movz w2,#info */
     emit_word(output, offset, UINT32_C(0xd63f0200));                 /* blr x16 */
-#if AARCH64_STATIC_REGS
-    emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
-    emit_word(output, offset, UINT32_C(0xa8c103f2));                 /* ldp x18,x0,[sp],#16 */
-    emit_word(output, offset, UINT32_C(0xa8c10be1));                 /* ldp x1,x2,[sp],#16 */
-#endif
     emit_word(output, offset, UINT32_C(0xa8c17bf1));                 /* ldp x17,x30,[sp],#16 */
     emit_word(output, offset, UINT32_C(0xa9411be5));                 /* ldp x5,x6,[sp,#16] */
     emit_word(output, offset, UINT32_C(0xa94223e7));                 /* ldp x7,x8,[sp,#32] */
     emit_word(output, offset, UINT32_C(0xa9433fee));                 /* ldp x14,x15,[sp,#48] */
     emit_word(output, offset, UINT32_C(0xa8c413e3));                 /* ldp x3,x4,[sp],#64 */
-#if !AARCH64_STATIC_REGS
     emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
 #endif
     const int64_t back = ((int64_t)hit - (int64_t)*offset) / 4;
@@ -3663,6 +3664,9 @@ static PeepInsn peep_decode(uint32_t w) {
     } else if ((w & 0xfffffc1fu) == 0xd63f0000u) { /* blr: a C call */
         i.reads = UINT32_C(0x1ff) | peep_bit(16) | peep_bit(17) | peep_bit(rn);
         i.writes = UINT32_C(0x4007ffff);
+#if AARCH64_STATIC_REGS
+        i.reads |= UINT32_C(0xe00); /* x9-x11 are refill_stub's arguments */
+#endif
     } else if (w == PEEP_NOP || (w & 0xfffff01fu) == 0xd503301fu) {
         /* nop, dmb and friends */
     } else {

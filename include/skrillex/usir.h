@@ -350,6 +350,9 @@ typedef struct UsirMachine {
     uint64_t ret_sp;
     uint64_t host_return;
     uint64_t system_exit; /* 1 after an exit in front of a SYSCALL */
+    /* Static guest registers: what a block calls when its memory access misses
+     * the table. It keeps the registers live around the call to miss_handler. */
+    void (*refill_stub)(void);
 } UsirMachine;
 
 /* auxiliary of USIR_OP_DISPATCH, above the retired count. A call carries the
