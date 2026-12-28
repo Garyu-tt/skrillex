@@ -337,6 +337,8 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY:
     case USIR_OP_PARITY8:
+    case USIR_OP_CTZ:
+    case USIR_OP_CLZ:
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
@@ -563,6 +565,12 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     usir_type_equal(instruction->type,
                                     usir_type_integer(1));
             break;
+        case USIR_OP_CTZ:
+        case USIR_OP_CLZ:
+            valid = instruction->input_count == 1 &&
+                    usir_type_equal(input_type(program, instruction, 0), usir_type_integer(64)) &&
+                    usir_type_equal(instruction->type, usir_type_integer(64));
+            break;
         case USIR_OP_EXTRACT_BIT: {
             UsirType value = input_type(program, instruction, 0);
             valid = instruction->input_count == 1 && integer_type(value) &&
@@ -780,6 +788,8 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY:
     case USIR_OP_PARITY8:
+    case USIR_OP_CTZ:
+    case USIR_OP_CLZ:
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
@@ -980,6 +990,12 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             break;
         case USIR_OP_PARITY8:
             result = even_parity8(input[0]);
+            break;
+        case USIR_OP_CTZ:
+            result = input[0] ? (uint64_t)__builtin_ctzll(input[0]) : 64;
+            break;
+        case USIR_OP_CLZ:
+            result = input[0] ? (uint64_t)__builtin_clzll(input[0]) : 64;
             break;
         case USIR_OP_EXTRACT_BIT:
             result = (input[0] >> instruction->immediate) & 1;
@@ -1199,7 +1215,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "zero_extend", "sign_extend", "guest_load", "guest_store",
         "side_exit_if", "segment_base", "xmm_load", "xmm_store", "xmm_op",
         "xmm_get", "xmm_set", "xmm_float", "xmm_float_value",
-        "umulh", "smulh", "udiv", "sdiv",
+        "umulh", "smulh", "udiv", "sdiv", "ctz", "clz",
     };
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
@@ -1243,6 +1259,8 @@ static int usir_pure_value(UsirOpcode opcode) {
     case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY:
     case USIR_OP_PARITY8:
+    case USIR_OP_CTZ:
+    case USIR_OP_CLZ:
     case USIR_OP_EXTRACT_BIT:
         return 1;
     default:

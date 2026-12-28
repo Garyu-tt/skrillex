@@ -4115,31 +4115,14 @@ static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruc
     }
     const UsirValue source_zero = binary(program, USIR_OP_ICMP_EQ, 1, candidates, zero);
     if (!source_zero) return 0;
-    UsirValue index = zero;
-    /* BSF prefers the low half; BSR prefers the high half whenever it is nonempty. */
-    for (unsigned step = width / 2; step; step /= 2) {
-        const UsirValue distance = constant(program, 64, step);
-        if (!distance) return 0;
-        const UsirValue shifted = binary(program, USIR_OP_LSHR, 64, candidates, distance);
-        if (!shifted) return 0;
-        UsirValue skip;
-        if (reverse) {
-            skip = binary(program, USIR_OP_ICMP_ULT, 1, zero, shifted);
-        } else {
-            const UsirValue mask = constant(program, 64, (UINT64_C(1) << step) - 1);
-            if (!mask) return 0;
-            const UsirValue lower = binary(program, USIR_OP_IAND, 64, candidates, mask);
-            if (!lower) return 0;
-            skip = binary(program, USIR_OP_ICMP_EQ, 1, lower, zero);
-        }
-        if (!skip) return 0;
-        const UsirValue candidates_choice[] = {skip, shifted, candidates};
-        const UsirValue distance_choice[] = {skip, distance, zero};
-        candidates = usir_emit_value(program, USIR_OP_SELECT, i64, candidates_choice, 3, 0, 0);
-        if (!candidates) return 0;
-        const UsirValue increment = usir_emit_value(program, USIR_OP_SELECT, i64, distance_choice, 3, 0, 0);
-        if (!increment) return 0;
-        index = binary(program, USIR_OP_IOR, 64, index, increment);
+    /* A zero source takes the old destination below, whatever this gives. */
+    UsirValue index = usir_emit_value(program, reverse ? USIR_OP_CLZ : USIR_OP_CTZ, i64,
+                                      &candidates, 1, 0, 0);
+    if (!index) return 0;
+    if (reverse) {
+        const UsirValue top = constant(program, 64, 63);
+        if (!top) return 0;
+        index = binary(program, USIR_OP_IXOR, 64, index, top);
         if (!index) return 0;
     }
 

@@ -173,6 +173,9 @@ typedef enum UsirOpcode {
      * these has to leave before the division. */
     USIR_OP_UDIV,
     USIR_OP_SDIV,
+    /* The number of trailing or leading zero bits of an i64; 64 for zero. */
+    USIR_OP_CTZ,
+    USIR_OP_CLZ,
     USIR_OP_COUNT
 } UsirOpcode;
 

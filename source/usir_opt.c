@@ -131,6 +131,8 @@ static int fold_value(const UsirProgram *program, const UsirInstruction *instruc
     case USIR_OP_AUX_CARRY:
         return 0;
     case USIR_OP_PARITY8: *folded = even_parity8(input[0]); return 1;
+    case USIR_OP_CTZ: *folded = input[0] ? (uint64_t)__builtin_ctzll(input[0]) : 64; return 1;
+    case USIR_OP_CLZ: *folded = input[0] ? (uint64_t)__builtin_clzll(input[0]) : 64; return 1;
     case USIR_OP_EXTRACT_BIT:
         *folded = (input[0] >> instruction->immediate) & 1;
         return 1;
@@ -271,6 +273,8 @@ static int removable_value(UsirOpcode opcode) {
     case USIR_OP_AUX_CARRY:
     case USIR_OP_PARITY8:
     case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_CTZ:
+    case USIR_OP_CLZ:
         return 1;
     default:
         /* Preserve undefined flag reads, trapping shifts, loads and schema ops. */
@@ -401,6 +405,7 @@ static int blind_to_state(const UsirProgram *program, size_t index) {
     case USIR_OP_SELECT: case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY: case USIR_OP_PARITY8: case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_CTZ: case USIR_OP_CLZ:
     case USIR_OP_XMM_OP: case USIR_OP_XMM_GET: case USIR_OP_XMM_SET:
         return 1;
     case USIR_OP_SHL: case USIR_OP_LSHR: case USIR_OP_ASHR:

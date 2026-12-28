@@ -212,6 +212,8 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY:
     case USIR_OP_PARITY8:
+    case USIR_OP_CTZ:
+    case USIR_OP_CLZ:
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
@@ -593,6 +595,7 @@ static int keeps_flags_pending(unsigned opcode) {
     case USIR_OP_ICMP_EQ: case USIR_OP_ICMP_ULT: case USIR_OP_CARRY_ADD:
     case USIR_OP_SELECT: case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY: case USIR_OP_PARITY8: case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_CTZ: case USIR_OP_CLZ:
     case USIR_OP_SEGMENT_BASE:
     case USIR_OP_XMM_OP:
     case USIR_OP_XMM_GET:
@@ -614,6 +617,24 @@ static int drops_pending_auxiliary(const UsirInstruction *instruction,
         return 0;
     pending->mask &= ~(1u << USIR_FLAG_AUXILIARY);
     return 1;
+}
+
+/* Undefined flags clear their bits of defined_flags, and a run of them is one
+ * update. Returns 0 unless the instruction ends such a run, else its mask. */
+static unsigned undefine_run(const UsirProgram *program, size_t index) {
+    if (index + 1 < program->instruction_count &&
+        program->instructions[index + 1].opcode == USIR_OP_UNDEFINE_FLAG)
+        return 0;
+    unsigned mask = 0;
+    do
+        mask |= 1u << program->instructions[index].auxiliary;
+    while (index && program->instructions[--index].opcode == USIR_OP_UNDEFINE_FLAG);
+    return mask;
+}
+
+/* One flag is an and with an immediate; several are a movz and a bic. */
+static size_t undefine_run_words(unsigned mask) {
+    return !mask ? 0 : mask & (mask - 1u) ? 4 : AARCH64_MACHINE_UNDEFINE_FLAG_WORDS;
 }
 
 /* These leave the block only through emit_machine_guest_exit, which writes the
@@ -956,10 +977,10 @@ static SkrAarch64EmitStatus preflight_machine(
                 emitted += AARCH64_MACHINE_FLAG_GUARD_WORDS;
             break;
         case USIR_OP_UNDEFINE_FLAG:
+            emitted = undefine_run_words(undefine_run(program, index));
+            break;
         case USIR_OP_UNDEFINE_FLAG_IF:
-            emitted = AARCH64_MACHINE_UNDEFINE_FLAG_WORDS;
-            if (opcode == USIR_OP_UNDEFINE_FLAG_IF)
-                emitted += AARCH64_MACHINE_FLAG_GUARD_WORDS;
+            emitted = AARCH64_MACHINE_UNDEFINE_FLAG_WORDS + AARCH64_MACHINE_FLAG_GUARD_WORDS;
             break;
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
@@ -1038,6 +1059,14 @@ static SkrAarch64EmitStatus preflight_machine(
                     result, index, opcode,
                     "stateful parity operand is not i8/i16/i32/i64");
             emitted = 8;
+            break;
+        case USIR_OP_CTZ:
+        case USIR_OP_CLZ:
+            if (instruction->type.bits != 64 ||
+                value_type(program, instruction->inputs[0]).bits != 64)
+                return unsupported_machine_type(result, index, opcode,
+                                                "bit counts are i64 only");
+            emitted = opcode == USIR_OP_CTZ ? 4 : 3;
             break;
         case USIR_OP_EXTRACT_BIT:
             if (!machine_i1(instruction->type) ||
@@ -1587,6 +1616,17 @@ static void emit_machine_undefine_flag(
                                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
 }
 
+static void emit_machine_undefine_flags(uint8_t *output, size_t *offset, unsigned mask) {
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0x5280000a) | mask << 5); /* movz w10,#mask */
+    emit_word(output, offset, UINT32_C(0x8a2a0129));             /* bic x9,x9,x10 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+}
+
 static void emit_machine_binary(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
     const UsirOpcode opcode = (UsirOpcode)instruction->opcode;
@@ -1669,6 +1709,15 @@ static void emit_machine_aux_carry(
     emit_word(output, offset, UINT32_C(0x4a0b0129)); /* eor w9,w9,w11 */
     emit_word(output, offset, ubfm_word(32, 9, 9, 4, 4));
     emit_spill_store(output, offset, 9, instruction->result);
+}
+
+static void emit_machine_count_zeros(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    if (instruction->opcode == USIR_OP_CTZ)
+        emit_word(output, offset, UINT32_C(0xdac00129)); /* rbit x9,x9 */
+    emit_word(output, offset, UINT32_C(0xdac0112b));     /* clz x11,x9 */
+    emit_spill_store(output, offset, 11, instruction->result);
 }
 
 static void emit_machine_parity(
@@ -3550,7 +3599,7 @@ static int peep_word_operation(uint32_t w) {
  * is rewritten to the oldest name, a constant into the immediate field. */
 /* Behind the facts: the registers some copy may name, so that a write to any
  * other one need not look for copies of it. */
-enum { PEEP_SLOTS = 40, PEEP_FACTS = 31 + PEEP_SLOTS, PEEP_STATE = PEEP_FACTS + 1 };
+enum { PEEP_SLOTS = 128, PEEP_FACTS = 31 + PEEP_SLOTS, PEEP_STATE = PEEP_FACTS + 1 };
 #define FACT_COPY 0x100000u /* above any constant's bits */
 #define FACT_WCOPY 0x200000u
 #define FACT_CONSTANT 0x10000u
@@ -3727,16 +3776,17 @@ static void peep_propagate(Peep *p) {
         if (rewrite) rewrite = 2;
     }
     /* A slot nobody loads any more need not be stored. */
-    uint64_t loaded = 0;
+    uint64_t loaded[(PEEP_SLOTS + 63) / 64] = {0};
     for (size_t at = 1; at < words; ++at) {
         unsigned slot;
         int load;
-        if (peep_slot(p->w[at], &slot, &load) && load) loaded |= UINT64_C(1) << slot;
+        if (peep_slot(p->w[at], &slot, &load) && load) loaded[slot / 64] |= UINT64_C(1) << slot % 64;
     }
     for (size_t at = 1; at < words; ++at) {
         unsigned slot;
         int load;
-        if (peep_slot(p->w[at], &slot, &load) && !load && !(loaded >> slot & 1u)) peep_drop(p, at);
+        if (peep_slot(p->w[at], &slot, &load) && !load && !(loaded[slot / 64] >> slot % 64 & 1u))
+            peep_drop(p, at);
     }
 }
 
@@ -4089,11 +4139,17 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_machine_set_flag(output, &offset, instruction->auxiliary,
                                   instruction->inputs[1]);
             break;
-        case USIR_OP_UNDEFINE_FLAG:
+        case USIR_OP_UNDEFINE_FLAG: {
+            const unsigned mask = undefine_run(program, index);
+            if (mask & (mask - 1u))
+                emit_machine_undefine_flags(output, &offset, mask);
+            else if (mask)
+                emit_machine_undefine_flag(output, &offset, instruction);
+            break;
+        }
         case USIR_OP_UNDEFINE_FLAG_IF:
-            if (instruction->opcode == USIR_OP_UNDEFINE_FLAG_IF)
-                emit_machine_flag_guard(output, &offset, instruction->inputs[0],
-                                        AARCH64_MACHINE_UNDEFINE_FLAG_WORDS);
+            emit_machine_flag_guard(output, &offset, instruction->inputs[0],
+                                    AARCH64_MACHINE_UNDEFINE_FLAG_WORDS);
             emit_machine_undefine_flag(output, &offset, instruction);
             break;
         case USIR_OP_IADD:
@@ -4133,6 +4189,10 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_PARITY8:
             emit_machine_parity(output, &offset, instruction);
+            break;
+        case USIR_OP_CTZ:
+        case USIR_OP_CLZ:
+            emit_machine_count_zeros(output, &offset, instruction);
             break;
         case USIR_OP_EXTRACT_BIT:
             emit_machine_extract_bit(output, &offset, instruction,
