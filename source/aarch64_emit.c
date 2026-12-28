@@ -604,7 +604,8 @@ static int flags_wait_for_exit(unsigned opcode) {
 #endif
 
 #if AARCH64_LAZY_FLAGS
-enum { LAZY_ENTRY_WORDS = 6 };
+/* The test on entry, and the call it takes out of line. */
+enum { LAZY_ENTRY_WORDS = 2, LAZY_COLD_WORDS = 5 };
 
 static const UsirInstruction *lazy_def(const UsirProgram *program, UsirValue value) {
     for (size_t index = 0; index < program->instruction_count; ++index)
@@ -675,9 +676,20 @@ static unsigned lazy_pattern(const UsirProgram *program, const PendingFlags *pen
 
 /* Whether every place the block writes the flags can store operands instead.
  * Mirrors the points at which pending flags are flushed. */
+static int flags_all_written(unsigned mask) {
+    return ((mask | 1u << USIR_FLAG_AUXILIARY) & 0x3fu) == 0x3fu;
+}
+
+/* How a block treats a record left by an earlier one:
+ *  0  it does not touch the flags;
+ *  1  it only replaces them, with one operation, and records that instead;
+ *  2  it writes all of them before it reads or partly writes any, so the flush
+ *     that does so also drops the record;
+ * -1  it needs the flags worked out on entry. */
 static int lazy_block(const UsirProgram *program) {
     PendingFlags pending = {0, {0}};
-    int touched = 0, whole = 1;
+    int touched = 0, whole = 1, cleared = 0, stale = 0;
+    unsigned undefined = 0;
     UsirValue a, b;
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
@@ -688,24 +700,38 @@ static int lazy_block(const UsirProgram *program) {
             touched = 1;
             continue;
         }
+        const int waits = flags_wait_for_exit(opcode);
+        if (pending.mask && (waits || !keeps_flags_pending(opcode))) {
+            if (!lazy_pattern(program, &pending, &a, &b)) whole = 0;
+            const int all = flags_all_written(pending.mask | undefined);
+            if (!cleared && !all) stale = 1;
+            if (!waits) {
+                cleared |= all;
+                pending.mask = 0;
+            }
+        }
         if (opcode == USIR_OP_GET_FLAG || opcode == USIR_OP_SET_FLAG_IF ||
-            opcode == USIR_OP_UNDEFINE_FLAG_IF)
+            opcode == USIR_OP_UNDEFINE_FLAG_IF) {
             touched = 1, whole = 0;
+            if (!cleared) stale = 1;
+        }
         /* A logic operation leaves AF undefined; materializing does not. */
         if (opcode == USIR_OP_UNDEFINE_FLAG) {
             touched = 1;
-            if (instruction->auxiliary != USIR_FLAG_AUXILIARY) whole = 0;
+            if (instruction->auxiliary == USIR_FLAG_AUXILIARY) {
+                undefined |= 1u << USIR_FLAG_AUXILIARY;
+            } else {
+                whole = 0;
+                if (!cleared) stale = 1;
+            }
         }
-        const int waits = flags_wait_for_exit(opcode);
-        if (!waits && !keeps_flags_pending(opcode)) {
-            if (pending.mask && !lazy_pattern(program, &pending, &a, &b)) whole = 0;
-            pending.mask = 0;
-        }
-        if (waits && pending.mask && !lazy_pattern(program, &pending, &a, &b)) whole = 0;
         if (opcode == USIR_OP_DISPATCH || opcode == USIR_OP_DISPATCH_IF) pending.mask = 0;
     }
-    if (pending.mask && !lazy_pattern(program, &pending, &a, &b)) whole = 0;
-    return !touched ? 0 : whole ? 1 : -1;
+    if (pending.mask) {
+        if (!lazy_pattern(program, &pending, &a, &b)) whole = 0;
+        if (!cleared && !flags_all_written(pending.mask | undefined)) stale = 1;
+    }
+    return !touched ? 0 : whole ? 1 : stale ? -1 : 2;
 }
 #endif
 
@@ -714,12 +740,15 @@ static size_t flag_flush_words(const PendingFlags *pending, const MachinePlan *p
     const unsigned mask = pending->mask;
     if (!mask) return 0;
 #if AARCH64_LAZY_FLAGS
-    if (plan->lazy > 0) {
+    if (plan->lazy == 1) {
         UsirValue a, b;
         return lazy_pattern(plan->program, pending, &a, &b) >> 8 == USIR_LAZY_LOGIC ? 4 : 6;
     }
 #endif
     size_t words = 2;
+#if AARCH64_LAZY_FLAGS
+    if (plan->lazy == 2 && flags_all_written(mask)) ++words;
+#endif
     for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag) {
         if (!(mask >> flag & 1u)) continue;
         const UsirValue value = pending->value[flag];
@@ -792,7 +821,10 @@ static SkrAarch64EmitStatus preflight_machine(
     size_t words = 3 + plan->adjust_words;
 #if AARCH64_LAZY_FLAGS
     plan->lazy = lazy_block(program);
-    if (plan->lazy < 0) words += LAZY_ENTRY_WORDS;
+    if (plan->lazy < 0) {
+        words += LAZY_ENTRY_WORDS + LAZY_COLD_WORDS;
+        plan->cold_words += LAZY_COLD_WORDS;
+    }
 #endif
     PendingFlags pending = {0, {0}}; /* mirrors the emission loop */
     for (size_t index = 0; index < program->instruction_count; ++index) {
@@ -1209,27 +1241,31 @@ static void emit_stack_adjust(uint8_t *output, size_t *offset,
     }
 }
 
-static void emit_machine_prologue(uint8_t *output, size_t *offset,
+static uint32_t branch_word(size_t source_offset, size_t target_offset);
+static void emit_machine_prologue(uint8_t *output, size_t *offset, size_t *cold,
                                   const MachinePlan *plan) {
     /* mov x17,x0 */
     emit_word(output, offset, UINT32_C(0xaa0003f1));
 #if AARCH64_LAZY_FLAGS
     if (plan->lazy < 0) {
-        /* ldr x9,[lazy_kind]; cbz x9,+5 */
+        /* ldr x9,[lazy_kind]; cbnz x9,<cold>, which calls the stub and returns. */
         emit_word(output, offset,
                   memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
                                        (unsigned)offsetof(UsirMachine, lazy_kind), 3));
-        emit_word(output, offset, UINT32_C(0xb4000000) | 5u << 5 | 9u);
+        const size_t back = *offset + 4;
         emit_word(output, offset,
+                  UINT32_C(0xb5000009) | ((uint32_t)((*cold - *offset) / 4) & 0x7ffffu) << 5);
+        emit_word(output, cold,
                   memory_unsigned_word(UINT32_C(0xf9000000), 30, 17,
                                        (unsigned)offsetof(UsirMachine, lazy_lr), 3));
-        emit_word(output, offset,
+        emit_word(output, cold,
                   memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
                                        (unsigned)offsetof(UsirMachine, flags_stub), 3));
-        emit_word(output, offset, UINT32_C(0xd63f0200)); /* blr x16 */
-        emit_word(output, offset,
+        emit_word(output, cold, UINT32_C(0xd63f0200)); /* blr x16 */
+        emit_word(output, cold,
                   memory_unsigned_word(UINT32_C(0xf9400000), 30, 17,
                                        (unsigned)offsetof(UsirMachine, lazy_lr), 3));
+        emit_word(output, cold, branch_word(*cold, back));
     }
 #endif
     emit_word(output, offset,
@@ -1397,7 +1433,7 @@ static void emit_flag_flush(uint8_t *output, size_t *offset, PendingFlags *pendi
     const unsigned mask = pending->mask;
     if (!mask) return;
 #if AARCH64_LAZY_FLAGS
-    if (plan->lazy > 0) {
+    if (plan->lazy == 1) {
         UsirValue a = 0, b = 0;
         const unsigned kind = lazy_pattern(program, pending, &a, &b);
         emit_spill_load(output, offset, 9, a);
@@ -1449,6 +1485,12 @@ static void emit_flag_flush(uint8_t *output, size_t *offset, PendingFlags *pendi
     /* stp x13,x14,[x17,#flags] */
     emit_word(output, offset, UINT32_C(0xa9003a2d) |
                                   (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);
+#if AARCH64_LAZY_FLAGS
+    if (plan->lazy == 2 && flags_all_written(mask)) /* str xzr,[lazy_kind] */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 31, 17,
+                                       (unsigned)offsetof(UsirMachine, lazy_kind), 3));
+#endif
     pending->mask = 0;
 }
 
@@ -3716,7 +3758,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     /* The hot path stays contiguous; the guest access side paths follow it. */
     const size_t cold_start = result->code_size - plan.cold_words * 4;
     size_t cold = cold_start;
-    emit_machine_prologue(output, &offset, &plan);
+    emit_machine_prologue(output, &offset, &cold, &plan);
     PendingFlags pending = {0, {0}};
     plan.waiting = &pending;
     plan.program = program;
