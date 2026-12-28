@@ -289,6 +289,21 @@ static void check_bit_scan(UsirProgram *program) {
                             input, bit, 0, destination);
     }
 
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        const uint32_t input = UINT32_C(1) << bit;
+        check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                            input, bit, 0, destination);
+        check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
+                            input, bit, 0, destination);
+    }
+    for (unsigned bit = 0; bit < 16; ++bit) {
+        const uint16_t input = (uint16_t)(UINT16_C(1) << bit);
+        check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
+                            input, bit, 0, destination);
+        check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
+                            input, bit, 0, destination);
+    }
+
     check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
                         UINT64_C(0x8000000000000010), 4, 0, destination);
     check_bit_scan_case(program, bsr64, sizeof bsr64, 8, 2, 64,
