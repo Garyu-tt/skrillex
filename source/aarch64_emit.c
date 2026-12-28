@@ -565,12 +565,12 @@ static size_t static_exit_words(uint64_t pc, int side) {
 }
 #endif
 #if AARCH64_RETURN_CACHE
-enum { AARCH64_RETURN_WORDS = 16 };
+enum { AARCH64_RETURN_WORDS = 14, AARCH64_BUDGET_WORDS = 5 };
 /* Words of emit_machine_push, and of a call to a fixed address. */
-static size_t push_words(uint64_t back) { return 8 + constant_word_count(back, 64); }
+static size_t push_words(uint64_t back) { return 6 + constant_word_count(back, 64); }
 static size_t static_call_words(uint64_t target, uint64_t back) {
     return 5 + push_words(back) + 2 + 4 + constant_word_count(target, 64) + 5 +
-           AARCH64_RET_EXTRA + static_exit_words(back, 0);
+           AARCH64_RET_EXTRA + static_exit_words(back, 0) - AARCH64_BUDGET_WORDS;
 }
 #endif
 
@@ -1903,17 +1903,21 @@ static uint32_t adr_x16(size_t at, size_t target) {
 /* The exit to a fixed guest address. Unlinked, its branch is the next word; the
  * dispatcher points it at the target block once there is one, and then nothing
  * past it runs. side: what a side exit records, or SIZE_MAX for none. */
+#define NOTHING_TO_PAY (~0u)
 static void emit_machine_static_exit(uint8_t *output, size_t *offset, unsigned retired,
                                      uint64_t pc, size_t side, size_t elided_site) {
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
-                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
-    emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10); /* sub x11 */
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
-                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
-    emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10); /* cmp x11 */
-    emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, *offset / 4 + 6)); /* b.lt */
+    /* NOTHING_TO_PAY: a return came this way and has seen to the budget. */
+    if (retired != NOTHING_TO_PAY) {
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                       AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+        emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10); /* sub x11 */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
+                                       AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+        emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10); /* cmp x11 */
+        emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, *offset / 4 + 6));
+    }
     const size_t site = *offset / 4;
     emit_word(output, offset, UINT32_C(0x14000001)); /* b .+4 */
     emit_word(output, offset, adr_x16(*offset / 4, site));
@@ -1992,9 +1996,7 @@ static void emit_machine_field(uint8_t *output, size_t *offset, int load, unsign
  * host word at index `landing`, the one after the bl that follows. */
 static void emit_machine_push(uint8_t *output, size_t *offset, uint64_t back, size_t landing) {
     emit_machine_field(output, offset, 1, 11, offsetof(UsirMachine, ret_sp));
-    emit_machine_field(output, offset, 1, 12, offsetof(UsirMachine, ret_tag));
     constant_to_word(output, offset, 10, back);
-    emit_word(output, offset, UINT32_C(0xca0c014a)); /* eor x10,x10,x12 */
     emit_word(output, offset, (adr_x16(*offset / 4, landing) & ~31u) | 13u);
     emit_word(output, offset, UINT32_C(0xa900356a)); /* stp x10,x13,[x11] */
     emit_word(output, offset, UINT32_C(0x9100416c)); /* add x12,x11,#16 */
@@ -2032,7 +2034,7 @@ static void emit_machine_static_call(uint8_t *output, size_t *offset, unsigned r
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
     emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
     emit_machine_ret(output, offset);
-    emit_machine_static_exit(output, offset, 0, back, SIZE_MAX, 0);
+    emit_machine_static_exit(output, offset, NOTHING_TO_PAY, back, SIZE_MAX, 0);
 }
 
 /* x9 holds the return address. Go straight back to the matching call, or fall
@@ -2048,9 +2050,7 @@ static void emit_machine_return(uint8_t *output, size_t *offset, unsigned retire
     emit_word(output, offset, UINT32_C(0xb340258b)); /* bfxil x11,x12,#0,#10 */
     emit_machine_field(output, offset, 0, 11, offsetof(UsirMachine, ret_sp));
     emit_word(output, offset, UINT32_C(0xa940356a)); /* ldp x10,x13,[x11] */
-    emit_machine_field(output, offset, 1, 12, offsetof(UsirMachine, ret_tag));
-    emit_word(output, offset, UINT32_C(0xca09018c)); /* eor x12,x12,x9 */
-    emit_word(output, offset, UINT32_C(0xeb0c015f)); /* cmp x10,x12 */
+    emit_word(output, offset, UINT32_C(0xeb09015f)); /* cmp x10,x9 */
     emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, miss)); /* b.ne */
     emit_machine_field(output, offset, 0, 14, AARCH64_MACHINE_CHAIN_LEFT_OFFSET);
     emit_word(output, offset, UINT32_C(0xaa0d03fe)); /* mov x30,x13 */

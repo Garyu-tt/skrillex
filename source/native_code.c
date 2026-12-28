@@ -49,7 +49,7 @@ typedef UsirStatus (*SkrNativeMachineFunction)(UsirMachine *machine);
 _Static_assert(SKR_AARCH64_MACHINE_MAX_SSA_VALUES * 8u <= 0x8000u, "static frame size");
 #define SKR_STRING2(x) #x
 #define SKR_STRING(x) SKR_STRING2(x)
-#define SKR_HOST_RETURN_OFFSET 488
+#define SKR_HOST_RETURN_OFFSET 480
 _Static_assert(offsetof(UsirMachine, host_return) == SKR_HOST_RETURN_OFFSET,
                "UsirMachine.host_return offset");
 #define SKR_GUEST_HOMES(op) \

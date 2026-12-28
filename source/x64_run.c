@@ -4550,11 +4550,16 @@ static void chain_link(uint8_t *ring, uint64_t address, const uint8_t *entry) {
 #endif
 
 #ifdef SKR_X64_RETURN_CACHE
-/* The calls of the present run, see UsirMachine.ret_sp. An entry names host
- * code, so it lasts no longer than the run: each run has its own tag, which no
- * address of another run's entries can match. */
+/* Recent guest calls, see UsirMachine.ret_sp: the address each returns to and
+ * where in the calling block to go on. That code only says "continue at this
+ * address", so an entry is good for as long as the block is in the code ring:
+ * the ring is emptied with the chain table, under the same age rule. The empty
+ * key is not canonical, so no return address equals it. */
 static _Alignas(1024) struct { uint64_t key, host; } ret_ring[64];
-static uint32_t ret_epoch;
+
+static void ret_clear(void) {
+    for (size_t i = 0; i < 64; ++i) ret_ring[i].key = UINT64_C(1) << 63;
+}
 #endif
 
 static void chain_clear(void) {
@@ -4569,6 +4574,9 @@ static void chain_clear(void) {
     }
     chain_count = 0;
     chain_table[0].pc = 1; /* hashes elsewhere, so no empty slot can match */
+#ifdef SKR_X64_RETURN_CACHE
+    ret_clear();
+#endif
     memset(chain_asked, 0, sizeof chain_asked);
 }
 
@@ -4600,12 +4608,10 @@ static inline int64_t chain_arm(UsirMachine *machine, uint64_t head, size_t left
     }
     machine->chain_table = chain_table;
 #ifdef SKR_X64_RETURN_CACHE
-    if (++ret_epoch == 0x4000) { /* the tags come round */
-        memset(ret_ring, 0, sizeof ret_ring);
-        ret_epoch = 1;
-    }
-    machine->ret_tag = (uint64_t)ret_epoch << 48;
-    machine->ret_sp = (uint64_t)(uintptr_t)ret_ring;
+    if (!ret_ring[0].host && !ret_ring[0].key) ret_clear();
+    /* Keep the position from run to run; a fresh machine has none. */
+    if ((machine->ret_sp & ~UINT64_C(1023)) != (uint64_t)(uintptr_t)ret_ring)
+        machine->ret_sp = (uint64_t)(uintptr_t)ret_ring;
 #endif
     return machine->chain_left = (int64_t)(left < CHAIN_SPAN ? left : CHAIN_SPAN);
 }

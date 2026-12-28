@@ -339,10 +339,9 @@ typedef struct UsirMachine {
     uint64_t lazy_kind, lazy_a, lazy_b, lazy_lr;
     void (*flags_stub)(void);
     /* Return cache: the next free slot of a 1 KiB ring of { guest return
-     * address ^ ret_tag, host address }, 1 KiB aligned; and the trampoline's
+     * address, host address }, 1 KiB aligned; and the trampoline's
      * return address, which exits reload because calls between blocks use x30. */
     uint64_t ret_sp;
-    uint64_t ret_tag;
     uint64_t host_return;
 } UsirMachine;
 
