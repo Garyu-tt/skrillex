@@ -460,6 +460,24 @@ static void xmm_forwarding_fixture(void) {
             assert(usir_emit_effect(&program, USIR_OP_XMM_OP, NULL, 0, 0,
                                     to | from << 8 | kind << 16 | op << 24) == USIR_STATUS_OK);
             xmm_reference(expected, to, from, kind, op);
+            if (step % 5 == 2) { /* sign bits to a register and back */
+                const unsigned lane = 1u << ((r >> 10) % 3u == 0 ? 0 : (r >> 10) % 3u + 1u);
+                const uint32_t addend = r >> 12 & 0xfffu;
+                UsirValue mask = usir_emit_value(&program, USIR_OP_XMM_GET,
+                                                 usir_type_integer(32), NULL, 0, 0,
+                                                 to | USIR_XMM_GET_MASK(lane));
+                UsirValue k = constant(&program, usir_type_integer(32), addend);
+                assert(mask && k);
+                UsirValue sum = binary(&program, USIR_OP_IADD, usir_type_integer(32), mask, k);
+                assert(sum && usir_emit_effect(&program, USIR_OP_XMM_SET, &sum, 1, 0,
+                                               from) == USIR_STATUS_OK);
+                uint32_t signs = 0;
+                for (unsigned i = 0; i < 16u / lane; ++i)
+                    signs |= (uint32_t)(expected[to][i * lane + lane - 1u] >> 7) << i;
+                const uint64_t written = signs + addend;
+                memset(expected[from], 0, 16);
+                memcpy(expected[from], &written, 8);
+            }
             if (step % 7 == 6) { /* an integer read of what was just written */
                 UsirValue low = usir_emit_value(&program, USIR_OP_XMM_GET,
                                                 usir_type_integer(64), NULL, 0, 0, to);

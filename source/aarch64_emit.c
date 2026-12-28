@@ -3452,6 +3452,16 @@ static PeepInsn peep_decode(uint32_t w) {
     } else if ((w & 0x3b000000u) == 0x18000000u) { /* load literal */
         i.reads = UINT32_MAX;
         i.pinned = 1;
+    } else if ((w & 0x9e000000u) == 0x0e000000u) { /* Advanced SIMD vectors */
+        /* Only DUP and INS from a general register and SMOV and UMOV to one
+         * touch those. Their fields are not renamed: a 64-bit element must not
+         * come from a register of which only the low word is a copy. */
+        if ((w & 0xbfe08400u) == 0x0e000400u) {
+            const unsigned op = w >> 11 & 15u;
+            if (op == 1u || op == 3u) i.reads |= peep_bit(rn);
+            if (op == 5u || op == 7u) i.writes |= peep_bit(rd);
+            i.retarget = 0;
+        }
     } else if ((w & 0xfc000000u) == 0x14000000u) { /* b */
         i.branch = 26;
         i.falls = 0;
