@@ -362,6 +362,17 @@ check-x64-vcpu-atomics: $(BUILD_DIR)/aarch64/x64-vcpu-atomics
 	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/x64-vcpu-atomics"
 check-aarch64: check-x64-vcpu-atomics
 
+# The optimising peephole is built only with guest registers kept in host
+# registers, as the runtime builds it: its fixtures need that configuration.
+$(BUILD_DIR)/aarch64/emitter-static: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_AARCH64_STATIC_REGS=1 -DSKR_AARCH64_COPYPROP=1 \
+		-Wno-unused-function -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-aarch64-peephole
+check-aarch64-peephole: $(BUILD_DIR)/aarch64/emitter-static
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/emitter-static"
+check-aarch64: check-aarch64-peephole
+
 # Application processor start-up (16/32-bit) and the handover to the translator.
 $(BUILD_DIR)/aarch64/x64-ap-boot: tests/x64_ap_boot_regression.c source/x64_ap_boot.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"

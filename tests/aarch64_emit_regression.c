@@ -383,6 +383,113 @@ static void integer_extension_fixture(UsirOpcode opcode) {
     usir_program_free(&program);
 }
 
+#if defined(__aarch64__) && defined(__linux__)
+/* XMM operations keep their state in memory, which the peephole may forward
+ * through x10 and v0: random ones over four registers against a C model. */
+static void xmm_reference(uint8_t (*file)[16], unsigned to, unsigned from,
+                          unsigned kind, unsigned op) {
+    uint8_t a[16], b[16];
+    memcpy(a, file[to], 16);
+    memcpy(b, file[from], 16);
+    switch (kind) {
+    case USIR_XMM_MOVE: memcpy(a, b, 16); break;
+    case USIR_XMM_MOVE_LOW32: memcpy(a, b, 4); break;
+    case USIR_XMM_MOVE_LOW64: memcpy(a, b, 8); break;
+    case USIR_XMM_MOVQ: memcpy(a, b, 8); memset(a + 8, 0, 8); break;
+    case USIR_XMM_UNPACK_LOW64: memcpy(a + 8, b, 8); break;
+    case USIR_XMM_HIGH_TO_LOW: memcpy(a, b + 8, 8); break;
+    case USIR_XMM_XOR: for (unsigned i = 0; i < 16; ++i) a[i] ^= b[i]; break;
+    case USIR_XMM_OR: for (unsigned i = 0; i < 16; ++i) a[i] |= b[i]; break;
+    case USIR_XMM_AND: for (unsigned i = 0; i < 16; ++i) a[i] &= b[i]; break;
+    default: /* PADDB or PADDQ */
+        if (op == 0xfc) {
+            for (unsigned i = 0; i < 16; ++i) a[i] = (uint8_t)(a[i] + b[i]);
+        } else {
+            for (unsigned i = 0; i < 16; i += 8) {
+                uint64_t x, y;
+                memcpy(&x, a + i, 8);
+                memcpy(&y, b + i, 8);
+                x += y;
+                memcpy(a + i, &x, 8);
+            }
+        }
+    }
+    memcpy(file[to], a, 16);
+}
+
+#ifdef SKR_AARCH64_STATIC_REGS
+/* Blocks keep guest registers in host registers, callee-saved ones included. */
+static UsirStatus execute_keeping_registers(const uint8_t *code, size_t code_size,
+                                            UsirMachine *machine) {
+    void *memory = map_generated(code, code_size);
+    register uint64_t x0 __asm__("x0") = (uint64_t)(uintptr_t)machine;
+    register void *x16 __asm__("x16") = memory;
+    __asm__ volatile("stp x29, x30, [sp, #-16]!\n"
+                     "blr x16\n"
+                     "ldp x29, x30, [sp], #16"
+                     : "+r"(x0), "+r"(x16)
+                     :
+                     : "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
+                       "x11", "x12", "x13", "x14", "x15", "x17", "x19", "x20", "x21",
+                       "x22", "x23", "x24", "x25", "x26", "x27", "x28", "v0", "v1",
+                       "cc", "memory");
+    assert(munmap(memory, code_size) == 0);
+    return (UsirStatus)x0;
+}
+#endif
+
+static void xmm_forwarding_fixture(void) {
+    static const unsigned kinds[] = {
+        USIR_XMM_MOVE, USIR_XMM_MOVE_LOW32, USIR_XMM_MOVE_LOW64, USIR_XMM_MOVQ,
+        USIR_XMM_UNPACK_LOW64, USIR_XMM_HIGH_TO_LOW, USIR_XMM_XOR, USIR_XMM_OR,
+        USIR_XMM_AND, USIR_XMM_INTEGER};
+    uint32_t random = 0x5eed;
+    for (unsigned round = 0; round < 500; ++round) {
+        UsirProgram program;
+        usir_program_init(&program);
+        uint8_t expected[16][16], actual[16][16];
+        for (unsigned i = 0; i < sizeof expected; ++i)
+            ((uint8_t *)expected)[i] = (uint8_t)(random_word(&random) >> 13);
+        memcpy(actual, expected, sizeof actual);
+        uint64_t observed[4] = {0};
+        for (unsigned step = 0; step < 24; ++step) {
+            const uint32_t r = random_word(&random) >> 7;
+            const unsigned to = r & 3, from = r >> 2 & 3;
+            const unsigned kind = kinds[(r >> 4) % (sizeof kinds / sizeof kinds[0])];
+            const unsigned op = kind != USIR_XMM_INTEGER ? 0 : (r >> 9 & 1) ? 0xfc : 0xd4;
+            assert(usir_emit_effect(&program, USIR_OP_XMM_OP, NULL, 0, 0,
+                                    to | from << 8 | kind << 16 | op << 24) == USIR_STATUS_OK);
+            xmm_reference(expected, to, from, kind, op);
+            if (step % 7 == 6) { /* an integer read of what was just written */
+                UsirValue low = usir_emit_value(&program, USIR_OP_XMM_GET,
+                                                usir_type_integer(64), NULL, 0, 0, to);
+                assert(low && usir_emit_effect(&program, USIR_OP_SET_REGISTER, &low, 1, 0,
+                                               step / 7) == USIR_STATUS_OK);
+                memcpy(&observed[step / 7], expected[to], 8);
+            }
+        }
+        dispatch_to(&program, 0x1234);
+        assert(usir_validate(&program, NULL, 0) == USIR_STATUS_OK);
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        UsirMachine machine = {0};
+        machine.xmm = &actual[0][0];
+#ifdef SKR_AARCH64_STATIC_REGS
+        /* The guest registers stay in their homes: only the XMM file shows. */
+        assert(execute_keeping_registers(code, code_size, &machine) == USIR_STATUS_OK);
+        assert(memcmp(actual, expected, sizeof expected) == 0);
+#else
+        assert(execute_generated_machine(code, code_size, &machine) == USIR_STATUS_OK);
+        assert(memcmp(actual, expected, sizeof expected) == 0);
+        for (unsigned i = 0; i < 3; ++i) assert(machine.registers[i] == observed[i]);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+#endif
+
 static void rejection_fixture(void) {
     UsirProgram program;
     SkrAarch64EmitResult result;
@@ -1797,6 +1904,14 @@ static void peephole_fuzz_fixture(void) {
 #endif
 
 int main(void) {
+#if defined(SKR_AARCH64_STATIC_REGS) && defined(__aarch64__)
+    /* The optimising peephole exists only in this configuration; the other
+     * fixtures expect the registers in the machine state. */
+    xmm_forwarding_fixture();
+    peephole_fuzz_fixture();
+    puts("AArch64 static-register peephole fixtures: PASS");
+    return 0;
+#endif
     borrowed_program_storage_fixture();
     caller_scratch_fixture();
     bounded_validation_message_fixture();
@@ -1804,6 +1919,9 @@ int main(void) {
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
     integer_extension_fixture(USIR_OP_SIGN_EXTEND);
+#if defined(__aarch64__) && defined(__linux__)
+    xmm_forwarding_fixture();
+#endif
     rejection_fixture();
     stateful_lift_fixture();
     stateful_rejection_fixture();

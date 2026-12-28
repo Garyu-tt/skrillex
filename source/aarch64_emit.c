@@ -4007,6 +4007,49 @@ static void peep_conditions(Peep *p) {
     }
 }
 
+/* XMM operations each load the register array's address into x10 and then
+ * their operands: within a block x10 keeps the address, and v0 keeps the
+ * register it was just stored to or loaded from, so those reloads are dropped. */
+static void peep_vectors(Peep *p) {
+    const uint32_t base = memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                               AARCH64_MACHINE_XMM_OFFSET, 3);
+    int based = 0;
+    uint32_t held = UINT32_MAX; /* the offset field of the register v0 holds */
+    for (size_t at = 1; at < p->words; ++at) {
+        const uint32_t w = p->w[at];
+        if (p->label[at]) based = 0, held = UINT32_MAX;
+        if (w == PEEP_NOP) continue;
+        if (w == base) {
+            if (based) peep_drop(p, at);
+            else based = 1, held = UINT32_MAX;
+            continue;
+        }
+        if (based && (w & 0xffc003ffu) == 0x3dc00140u) { /* ldr q0,[x10,#n] */
+            if ((w >> 10 & 0xfffu) == held) peep_drop(p, at);
+            held = w >> 10 & 0xfffu;
+            continue;
+        }
+        if (based && (w & 0xffc003ffu) == 0x3d800140u) { /* str q0,[x10,#n] */
+            held = w >> 10 & 0xfffu;
+            continue;
+        }
+        if (based && (w & 0xffc003ffu) == 0x3dc00141u) continue; /* ldr q1,[x10,#n] */
+        const PeepInsn *i = &p->i[at];
+        if ((w & 0x0e000000u) == 0x0e000000u) { /* vector arithmetic, moves out */
+            held = UINT32_MAX;
+            if ((w & 31u) == 10u) based = 0;
+        } else if (i->reads == UINT32_MAX || i->writes >> 10 & 1u) {
+            based = 0;
+            held = UINT32_MAX;
+        } else if ((w & 0x0a000000u) == 0x08000000u) {
+            /* Only an integer load, or a spill, is known to leave both alone. */
+            const int integer_load = (w & 0x3f000000u) == 0x39000000u && (w >> 22 & 3u);
+            const int spill = (w & 0x3f0003e0u) == 0x390003e0u;
+            if (!integer_load && !spill) held = UINT32_MAX;
+        }
+    }
+}
+
 static int peep_load(Peep *p, const uint8_t *code, size_t words) {
     p->words = (uint32_t)words;
     memset(p->label, 0, words + 1);
@@ -4040,6 +4083,7 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     peep_dead(p);
     peep_conditions(p);
     peep_dead(p);
+    peep_vectors(p);
     uint16_t moved[PEEP_MAX + 1];
     size_t kept = 0;
     for (size_t at = 0; at < words; ++at) {
