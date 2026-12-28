@@ -886,6 +886,40 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(r13_sib_machine.registers[13] == 28);
     assert(r13_sib_machine.flags & FLAG(DIRECTION));
 
+    /* REX.X/B + SIB exercises R12*4 + R13 + disp8, with both registers extended. */
+    static const uint8_t r13_r12_scaled_sarw[] = {
+        0x66, 0x43, 0xd1, 0xbc, 0xa5, 0x04
+    };
+    assert(skr_x64_lift_system_block(r13_r12_scaled_sarw,
+                                    sizeof r13_r12_scaled_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof r13_r12_scaled_sarw &&
+           lift.memory_access.base_register == 13 &&
+           lift.memory_access.index_register == 12 &&
+           lift.memory_access.scale == 4 &&
+           lift.memory_access.displacement == 4 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t scaled_sib_ram[40];
+    memset(scaled_sib_ram, 0x7b, sizeof scaled_sib_ram);
+    scaled_sib_ram[28] = 0x03;
+    scaled_sib_ram[29] = 0x00;
+    UsirMachine scaled_sib_machine = {
+        .registers = {[12] = 4, [13] = 8},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = scaled_sib_ram,
+        .memory_size = sizeof scaled_sib_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &scaled_sib_machine) == 28);
+    assert(usir_execute(program, &scaled_sib_machine, NULL) == USIR_STATUS_OK);
+    assert(scaled_sib_ram[28] == 0x01 && scaled_sib_ram[29] == 0x00);
+    assert(scaled_sib_ram[27] == 0x7b && scaled_sib_ram[30] == 0x7b);
+    assert(scaled_sib_machine.registers[12] == 4 &&
+           scaled_sib_machine.registers[13] == 8);
+    assert(scaled_sib_machine.flags & FLAG(DIRECTION));
+
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
     const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint8_t fs_override[] = {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
