@@ -870,8 +870,7 @@ static FloatCode xmm_code(const UsirInstruction *instruction, uint32_t *held);
 
 /* The guest XMM registers that v16-v31 still hold after this instruction. Sizing
  * and emission both call it for every instruction, so they cannot disagree. */
-static uint32_t xmm_held_after(uint32_t held, const UsirInstruction *instruction) {
-    if (!AARCH64_STATIC_REGS) return 0;
+static uint32_t xmm_held_step(uint32_t held, const UsirInstruction *instruction) {
     switch ((UsirOpcode)instruction->opcode) {
     case USIR_OP_XMM_OP:
         (void)xmm_code(instruction, &held);
@@ -896,6 +895,15 @@ static uint32_t xmm_held_after(uint32_t held, const UsirInstruction *instruction
     default: /* anything that may call out, or writes the file another way */
         return 0;
     }
+}
+
+/* Nothing is held in most code, and only two operations start to hold. */
+static inline uint32_t xmm_held_after(uint32_t held, const UsirInstruction *instruction) {
+    if (!AARCH64_STATIC_REGS ||
+        (!held && instruction->opcode != USIR_OP_XMM_OP &&
+         instruction->opcode != USIR_OP_XMM_LOAD))
+        return 0;
+    return xmm_held_step(held, instruction);
 }
 
 static SkrAarch64EmitStatus preflight_machine(
