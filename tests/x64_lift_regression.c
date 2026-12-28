@@ -1045,7 +1045,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                fault_machine.exception == before_fault_machine.exception &&
                fault_machine.exited == before_fault_machine.exited &&
                fault_machine.memory_base == before_fault_machine.memory_base);
-        assert(!memcmp(before_fault, ram, sizeof ram));
+        assert(!memcmp(before_fault, ram, sizeof ram));\n\n        /* Retry the same machine after restoring its accessible RAM extent. */\n        fault_machine.memory_size = sizeof ram;\n        assert(skr_x64_memory_address(&lift.memory_access, &fault_machine) == 32);\n        assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_OK);\n        assert(ram[32] == 0x00 && ram[33] == 0xc0);\n        assert(ram[31] == 0xb7 && ram[34] == 0xb7);\n        assert(fault_machine.registers[13] == 8 &&\n               fault_machine.registers[12] == r12_all_scale_cases[sample].index_value);\n        assert(fault_machine.flags & FLAG(DIRECTION));
 
         assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
