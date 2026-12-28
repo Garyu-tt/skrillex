@@ -3506,6 +3506,7 @@ static void peep_record(PeepWord *word, uint32_t w) {
 enum { PEEP_BACK = 2 };
 typedef struct Peep {
     uint32_t words;
+    unsigned facts; /* registers and spill slots the forwarding pass tracks */
     uint32_t w[PEEP_MAX];
     PeepInsn i[PEEP_MAX];
     uint16_t target[PEEP_MAX];
@@ -3597,9 +3598,10 @@ static int peep_word_operation(uint32_t w) {
  * holds a copy of another register (W: of its low half, zero extended) or a
  * small constant. A forward data-flow over the block's paths, then every read
  * is rewritten to the oldest name, a constant into the immediate field. */
-/* Behind the facts: the registers some copy may name, so that a write to any
- * other one need not look for copies of it. */
-enum { PEEP_SLOTS = 128, PEEP_FACTS = 31 + PEEP_SLOTS, PEEP_STATE = PEEP_FACTS + 1 };
+/* A block's facts are its 31 registers and the spill slots it uses, Peep.facts
+ * of them. Behind them: the registers some copy may name, so that a write to
+ * any other one need not look for copies of it. */
+enum { PEEP_SLOTS = 128, PEEP_STATE = 31 + PEEP_SLOTS + 1 };
 #define FACT_COPY 0x100000u /* above any constant's bits */
 #define FACT_WCOPY 0x200000u
 #define FACT_CONSTANT 0x10000u
@@ -3619,14 +3621,14 @@ static void peep_transfer(const Peep *p, size_t at, uint32_t *fact) {
     uint32_t value, made = 0;
     /* Word 0 is mov x17,x0, which a chained entry skips: x17 is no copy. */
     if (!at || i->reads == UINT32_MAX) {
-        memset(fact, 0, PEEP_STATE * sizeof fact[0]);
+        memset(fact, 0, (p->facts + 1u) * sizeof fact[0]);
         return;
     }
     const int spill = peep_slot(w, &slot, &load);
     if (spill && !load) {
         const unsigned rt = w & 31u;
         fact[31 + slot] = rt == 31 ? FACT_CONSTANT : fact[rt] ? fact[rt] : FACT_COPY | rt;
-        if (rt != 31 && !fact[rt]) fact[PEEP_FACTS] |= UINT32_C(1) << rt;
+        if (rt != 31 && !fact[rt]) fact[p->facts] |= UINT32_C(1) << rt;
         return;
     }
     if (spill) {
@@ -3643,27 +3645,27 @@ static void peep_transfer(const Peep *p, size_t at, uint32_t *fact) {
         const unsigned r = (unsigned)__builtin_ctz(written);
         if (r >= 31) break;
         fact[r] = 0;
-        if (!(fact[PEEP_FACTS] >> r & 1u)) continue;
-        fact[PEEP_FACTS] &= ~(UINT32_C(1) << r);
+        if (!(fact[p->facts] >> r & 1u)) continue;
+        fact[p->facts] &= ~(UINT32_C(1) << r);
         /* Written so that the compiler compares several facts at once. */
         const uint32_t copy = FACT_COPY | r, word_copy = FACT_WCOPY | r;
-        for (unsigned k = 0; k < PEEP_FACTS; ++k)
+        for (unsigned k = 0; k < p->facts; ++k)
             fact[k] = fact[k] == copy || fact[k] == word_copy ? 0 : fact[k];
     }
     if (to < 31 && made && !(made & (FACT_COPY | FACT_WCOPY) && (made & 31u) == to)) {
         fact[to] = made;
-        if (made & (FACT_COPY | FACT_WCOPY)) fact[PEEP_FACTS] |= UINT32_C(1) << (made & 31u);
+        if (made & (FACT_COPY | FACT_WCOPY)) fact[p->facts] |= UINT32_C(1) << (made & 31u);
     }
     /* A guest home outlives the scratch register it was written from: name the
      * value by the home from here on. */
     if (!spill && to < 31 && made & FACT_COPY && guest_home_mask >> to & 1u &&
         !(guest_home_mask >> (made & 31u) & 1u)) {
         const uint32_t scratch = made;
-        for (unsigned k = 0; k < PEEP_FACTS; ++k)
+        for (unsigned k = 0; k < p->facts; ++k)
             fact[k] = fact[k] == scratch ? FACT_COPY | to : fact[k];
         fact[scratch & 31u] = FACT_COPY | to;
         fact[to] = 0;
-        fact[PEEP_FACTS] |= UINT32_C(1) << to;
+        fact[p->facts] |= UINT32_C(1) << to;
     }
 }
 
@@ -3714,14 +3716,14 @@ static uint32_t peep_rewrite(const Peep *p, size_t at, const uint32_t *fact) {
 }
 
 /* Meet of the facts arriving at a join; returns whether it changed. */
-static int peep_meet(uint32_t *join, uint8_t *reached, const uint32_t *fact) {
+static int peep_meet(uint32_t *join, uint8_t *reached, const uint32_t *fact, unsigned facts) {
     if (!*reached) {
         *reached = 1;
-        memcpy(join, fact, PEEP_STATE * sizeof fact[0]);
+        memcpy(join, fact, (facts + 1u) * sizeof fact[0]);
         return 1;
     }
     int changed = 0;
-    for (unsigned f = 0; f < PEEP_FACTS; ++f)
+    for (unsigned f = 0; f < facts; ++f)
         if (join[f] && join[f] != fact[f]) {
             join[f] = 0;
             changed = 1;
@@ -3743,17 +3745,24 @@ static void peep_propagate(Peep *p) {
             number[at] = (uint8_t)joins++;
         }
     memset(reached, 0, sizeof reached);
+    unsigned used = 0;
+    for (size_t at = 0; at < words; ++at) {
+        unsigned slot;
+        int load;
+        if (peep_slot(p->w[at], &slot, &load) && slot >= used) used = slot + 1u;
+    }
+    p->facts = 31u + used;
     for (int rewrite = 0, changed = 1; rewrite < 2;) {
         if (!changed) rewrite = 1;
         changed = 0;
         int running = 1;
-        memset(fact, 0, sizeof fact);
+        memset(fact, 0, (p->facts + 1u) * sizeof fact[0]);
         for (size_t at = 0; at < words; ++at) {
             if (p->label[at]) {
                 uint32_t *const in = join[number[at]];
-                if (running) peep_meet(in, &reached[number[at]], fact);
+                if (running) peep_meet(in, &reached[number[at]], fact, p->facts);
                 running = reached[number[at]];
-                if (running) memcpy(fact, in, sizeof fact);
+                if (running) memcpy(fact, in, (p->facts + 1u) * sizeof fact[0]);
             }
             if (!running) continue;
             const PeepInsn before = p->i[at];
@@ -3769,7 +3778,8 @@ static void peep_propagate(Peep *p) {
             if (peep_flows(before.branch) && p->target[at] < words) {
                 const unsigned to = number[p->target[at]];
                 /* Only a branch back undoes what this pass already assumed. */
-                if (peep_meet(join[to], &reached[to], fact) && p->target[at] <= at) changed = 1;
+                if (peep_meet(join[to], &reached[to], fact, p->facts) && p->target[at] <= at)
+                    changed = 1;
             }
             if (!before.falls) running = 0;
         }
