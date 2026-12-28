@@ -429,6 +429,8 @@ typedef struct MachinePlan {
      * the defining instruction + 1 (0: not deferred) and its size there. */
     uint32_t late_def[SKR_AARCH64_MACHINE_MAX_SSA_VALUES + 1];
     uint8_t late_words[SKR_AARCH64_MACHINE_MAX_SSA_VALUES + 1];
+    /* Index of each value's defining instruction + 1. */
+    uint32_t defined_at[SKR_AARCH64_MACHINE_MAX_SSA_VALUES + 1];
 } MachinePlan;
 
 _Static_assert(offsetof(UsirMachine, load_table) == AARCH64_MACHINE_LOAD_TABLE_OFFSET,
@@ -607,15 +609,13 @@ static int flags_wait_for_exit(unsigned opcode) {
 /* The test on entry, and the call it takes out of line. */
 enum { LAZY_ENTRY_WORDS = 2, LAZY_COLD_WORDS = 5 };
 
-static const UsirInstruction *lazy_def(const UsirProgram *program, UsirValue value) {
-    for (size_t index = 0; index < program->instruction_count; ++index)
-        if (program->instructions[index].result == value)
-            return &program->instructions[index];
-    return NULL;
+static const UsirInstruction *lazy_def(const MachinePlan *plan, UsirValue value) {
+    const uint32_t at = plan->defined_at[value];
+    return at ? &plan->program->instructions[at - 1u] : NULL;
 }
 
-static int lazy_zero(const UsirProgram *program, UsirValue value) {
-    const UsirInstruction *definition = lazy_def(program, value);
+static int lazy_zero(const MachinePlan *plan, UsirValue value) {
+    const UsirInstruction *definition = lazy_def(plan, value);
     return definition && definition->opcode == USIR_OP_CONSTANT && !definition->immediate;
 }
 
@@ -627,18 +627,18 @@ static int lazy_inputs(const UsirInstruction *definition, unsigned opcode,
 
 /* The one operation whose flags the pending set is, or zero. a and b receive
  * its operands (a alone, the result, for a logic operation). */
-static unsigned lazy_pattern(const UsirProgram *program, const PendingFlags *pending,
+static unsigned lazy_pattern(const MachinePlan *plan, const PendingFlags *pending,
                              UsirValue *a, UsirValue *b) {
     enum { LOGIC_MASK = 63 & ~(1 << USIR_FLAG_AUXILIARY) };
     if (pending->mask != 63 && pending->mask != LOGIC_MASK) return 0;
-    const UsirInstruction *pf = lazy_def(program, pending->value[USIR_FLAG_PARITY]);
+    const UsirInstruction *pf = lazy_def(plan, pending->value[USIR_FLAG_PARITY]);
     if (!pf || pf->opcode != USIR_OP_PARITY8) return 0;
     const UsirValue value = pf->inputs[0];
-    const UsirInstruction *result = lazy_def(program, value);
-    const UsirInstruction *zf = lazy_def(program, pending->value[USIR_FLAG_ZERO]);
-    const UsirInstruction *sf = lazy_def(program, pending->value[USIR_FLAG_SIGN]);
+    const UsirInstruction *result = lazy_def(plan, value);
+    const UsirInstruction *zf = lazy_def(plan, pending->value[USIR_FLAG_ZERO]);
+    const UsirInstruction *sf = lazy_def(plan, pending->value[USIR_FLAG_SIGN]);
     if (!result || !zf || zf->opcode != USIR_OP_ICMP_EQ || zf->inputs[0] != value ||
-        !lazy_zero(program, zf->inputs[1]) || !sf || sf->opcode != USIR_OP_EXTRACT_BIT ||
+        !lazy_zero(plan, zf->inputs[1]) || !sf || sf->opcode != USIR_OP_EXTRACT_BIT ||
         sf->inputs[0] != value)
         return 0;
     const unsigned width = result->type.bits;
@@ -646,15 +646,15 @@ static unsigned lazy_pattern(const UsirProgram *program, const PendingFlags *pen
         sf->immediate != width - 1)
         return 0;
     if (pending->mask == LOGIC_MASK) {
-        if (!lazy_zero(program, pending->value[USIR_FLAG_CARRY]) ||
-            !lazy_zero(program, pending->value[USIR_FLAG_OVERFLOW]))
+        if (!lazy_zero(plan, pending->value[USIR_FLAG_CARRY]) ||
+            !lazy_zero(plan, pending->value[USIR_FLAG_OVERFLOW]))
             return 0;
         *a = *b = value;
         return USIR_LAZY_LOGIC << 8 | width;
     }
-    const UsirInstruction *cf = lazy_def(program, pending->value[USIR_FLAG_CARRY]);
-    const UsirInstruction *of = lazy_def(program, pending->value[USIR_FLAG_OVERFLOW]);
-    const UsirInstruction *af = lazy_def(program, pending->value[USIR_FLAG_AUXILIARY]);
+    const UsirInstruction *cf = lazy_def(plan, pending->value[USIR_FLAG_CARRY]);
+    const UsirInstruction *of = lazy_def(plan, pending->value[USIR_FLAG_OVERFLOW]);
+    const UsirInstruction *af = lazy_def(plan, pending->value[USIR_FLAG_AUXILIARY]);
     if (!cf || !of || !af || af->opcode != USIR_OP_AUX_CARRY || of->input_count != 3)
         return 0;
     const UsirValue left = of->inputs[0], right = of->inputs[1];
@@ -686,7 +686,8 @@ static int flags_all_written(unsigned mask) {
  *  2  it writes all of them before it reads or partly writes any, so the flush
  *     that does so also drops the record;
  * -1  it needs the flags worked out on entry. */
-static int lazy_block(const UsirProgram *program) {
+static int lazy_block(const MachinePlan *plan) {
+    const UsirProgram *program = plan->program;
     PendingFlags pending = {0, {0}};
     int touched = 0, whole = 1, cleared = 0, stale = 0;
     unsigned undefined = 0;
@@ -702,7 +703,7 @@ static int lazy_block(const UsirProgram *program) {
         }
         const int waits = flags_wait_for_exit(opcode);
         if (pending.mask && (waits || !keeps_flags_pending(opcode))) {
-            if (!lazy_pattern(program, &pending, &a, &b)) whole = 0;
+            if (whole && !lazy_pattern(plan, &pending, &a, &b)) whole = 0;
             const int all = flags_all_written(pending.mask | undefined);
             if (!cleared && !all) stale = 1;
             if (!waits) {
@@ -728,7 +729,7 @@ static int lazy_block(const UsirProgram *program) {
         if (opcode == USIR_OP_DISPATCH || opcode == USIR_OP_DISPATCH_IF) pending.mask = 0;
     }
     if (pending.mask) {
-        if (!lazy_pattern(program, &pending, &a, &b)) whole = 0;
+        if (whole && !lazy_pattern(plan, &pending, &a, &b)) whole = 0;
         if (!cleared && !flags_all_written(pending.mask | undefined)) stale = 1;
     }
     return !touched ? 0 : whole ? 1 : stale ? -1 : 2;
@@ -742,7 +743,7 @@ static size_t flag_flush_words(const PendingFlags *pending, const MachinePlan *p
 #if AARCH64_LAZY_FLAGS
     if (plan->lazy == 1) {
         UsirValue a, b;
-        return lazy_pattern(plan->program, pending, &a, &b) >> 8 == USIR_LAZY_LOGIC ? 4 : 6;
+        return lazy_pattern(plan, pending, &a, &b) >> 8 == USIR_LAZY_LOGIC ? 4 : 6;
     }
 #endif
     size_t words = 2;
@@ -776,12 +777,15 @@ static void plan_late_flag_values(const UsirProgram *program, MachinePlan *plan)
     const size_t count = program->value_count + 1;
     memset(uses, 0, count);
     memset(plan->late_def, 0, count * sizeof plan->late_def[0]);
+    memset(plan->defined_at, 0, count * sizeof plan->defined_at[0]);
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
         for (unsigned input = 0; input < instruction->input_count; ++input) {
             const UsirValue value = instruction->inputs[input];
             uses[value] = instruction->opcode == USIR_OP_SET_FLAG && !uses[value] ? 1 : 2;
         }
+        if (instruction->result)
+            plan->defined_at[instruction->result] = (uint32_t)index + 1u;
         if (flag_value_register(instruction->opcode) >= 0)
             plan->late_def[instruction->result] = (uint32_t)index + 1u;
     }
@@ -820,7 +824,7 @@ static SkrAarch64EmitStatus preflight_machine(
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
     size_t words = 3 + plan->adjust_words;
 #if AARCH64_LAZY_FLAGS
-    plan->lazy = lazy_block(program);
+    plan->lazy = lazy_block(plan);
     if (plan->lazy < 0) {
         words += LAZY_ENTRY_WORDS + LAZY_COLD_WORDS;
         plan->cold_words += LAZY_COLD_WORDS;
@@ -1435,7 +1439,7 @@ static void emit_flag_flush(uint8_t *output, size_t *offset, PendingFlags *pendi
 #if AARCH64_LAZY_FLAGS
     if (plan->lazy == 1) {
         UsirValue a = 0, b = 0;
-        const unsigned kind = lazy_pattern(program, pending, &a, &b);
+        const unsigned kind = lazy_pattern(plan, pending, &a, &b);
         emit_spill_load(output, offset, 9, a);
         emit_word(output, offset,
                   memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
