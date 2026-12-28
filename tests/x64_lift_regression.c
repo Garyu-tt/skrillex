@@ -897,6 +897,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            USIR_STATUS_UNSUPPORTED);
     assert(program->instruction_count == 0);
     assert(program->value_count == 0);
+
+    /* Every strict prefix of the supported SARW encoding must remain incomplete
+       and must not leave partially emitted USIR values or instructions. */
+    const uint8_t complete_sarw[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    for (size_t length = 1; length < sizeof complete_sarw; ++length) {
+        assert(skr_x64_lift_system_block(complete_sarw, length, pc, 1,
+                                         program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
+        assert(program->instruction_count == 0 && program->value_count == 0);
+    }
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
