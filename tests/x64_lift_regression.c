@@ -335,6 +335,24 @@ static void check_bit_scan(UsirProgram *program) {
     static const uint8_t bsf_alias16[] = {0x66, 0x45, 0x0f, 0xbc, 0xc9}; /* BSF r9w,r9w */
     check_bit_scan_case(program, bsf_alias16, sizeof bsf_alias16, 9, 9, 16,
                         UINT64_C(0xdeadbeef98760010), 4, 0, 0);
+    /* Vary both the low-word bit pattern and the preserved upper GPR bits
+     * for aliased 16-bit scans. The oracle examines only the architectural
+     * source width while the helper checks the full 64-bit destination. */
+    uint64_t alias16_pattern=UINT64_C(0xd1b54a32d192ed03);
+    for (unsigned sample=0; sample<64; ++sample) {
+        alias16_pattern^=alias16_pattern<<7;
+        alias16_pattern^=alias16_pattern>>9;
+        alias16_pattern^=alias16_pattern<<8;
+        const uint16_t low=(uint16_t)alias16_pattern | UINT16_C(1);
+        const uint64_t input=(alias16_pattern & ~UINT64_C(0xffff)) | low;
+        unsigned lowest=0, highest=15;
+        while (!(low & (UINT16_C(1)<<lowest))) ++lowest;
+        while (!(low & (UINT16_C(1)<<highest))) --highest;
+        check_bit_scan_case(program,bsf_alias16,sizeof bsf_alias16,9,9,16,
+                            input,lowest,0,0);
+        check_bit_scan_case(program,bsr_alias16,sizeof bsr_alias16,9,9,16,
+                            input,highest,0,0);
+    }
     check_bit_scan_case(program, bsf_alias16, sizeof bsf_alias16, 9, 9, 16,
                         UINT64_C(0xdeadbeef98760000), 0, 1, 0);
     check_bit_scan_case(program, bsr_alias16, sizeof bsr_alias16, 9, 9, 16,
