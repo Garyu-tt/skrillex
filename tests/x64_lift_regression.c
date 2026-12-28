@@ -284,6 +284,7 @@ static void check_bit_scan(UsirProgram *program) {
     static const uint8_t bsr_alias64[] = {0x48, 0x0f, 0xbd, 0xc0}; /* BSR rax,rax */
     static const uint8_t bsf_alias32[] = {0x0f, 0xbc, 0xc0}; /* BSF eax,eax */
     static const uint8_t bsr_alias16[] = {0x66, 0x45, 0x0f, 0xbd, 0xc9}; /* BSR r9w,r9w */
+    static const uint8_t bsf_alias16[] = {0x66, 0x45, 0x0f, 0xbc, 0xc9}; /* BSF r9w,r9w */
     const uint64_t destination = UINT64_C(0xfeedface12345678);
 
     for (unsigned bit = 0; bit < 64; ++bit) {
@@ -329,6 +330,8 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT32_C(0x80001000), 12, 0, 0);
     check_bit_scan_case(program, bsr_alias16, sizeof bsr_alias16, 9, 9, 16,
                         UINT16_C(0x8010), 15, 0, 0);
+    check_bit_scan_case(program, bsf_alias16, sizeof bsf_alias16, 9, 9, 16,
+                        UINT16_C(0x8010), 4, 0, 0);
 
     check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
                         0, 0, 1, destination);
