@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef SKRILLEX_X87_LEGACY_STATE_H
 #define SKRILLEX_X87_LEGACY_STATE_H
 #include <stddef.h>
