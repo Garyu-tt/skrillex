@@ -1026,6 +1026,27 @@ static void check_system_word_memory_sar(UsirProgram *program) {
             .memory = ram,
             .memory_size = sizeof ram
         };
+
+        /* An RMW whose two-byte operand falls just outside the accessible
+         * RAM extent must not alter memory or architectural flags.  Retrying
+         * the same lifted instruction after restoring the extent must work. */
+        UsirMachine fault_machine = machine;
+        fault_machine.memory_size = 32;
+        UsirMachine before_fault_machine = fault_machine;
+        uint8_t before_fault[sizeof ram];
+        memcpy(before_fault, ram, sizeof ram);
+        assert(skr_x64_memory_address(&lift.memory_access, &fault_machine) == 32);
+        assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(!memcmp(fault_machine.registers, before_fault_machine.registers,
+                       sizeof fault_machine.registers));
+        assert(fault_machine.flags == before_fault_machine.flags &&
+               fault_machine.defined_flags == before_fault_machine.defined_flags);
+        assert(fault_machine.next_pc == before_fault_machine.next_pc &&
+               fault_machine.exception == before_fault_machine.exception &&
+               fault_machine.exited == before_fault_machine.exited &&
+               fault_machine.memory_base == before_fault_machine.memory_base);
+        assert(!memcmp(before_fault, ram, sizeof ram));
+
         assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
         assert(ram[32] == 0x00 && ram[33] == 0xc0);
