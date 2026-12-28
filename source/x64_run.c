@@ -4922,6 +4922,26 @@ advance:
 }
 #endif
 
+/* What the system decoder said of instructions this run has interpreted. The
+ * answer depends only on the bytes and pc, so matching bytes are enough, and a
+ * pc known to be interpreted need not be looked for among the blocks first. */
+enum { INTERPRETED_ENTRIES = 16 };
+typedef struct Interpreted {
+    uint64_t pc;
+    uint8_t length;
+    uint8_t bytes[15];
+    SkrX64SystemInstruction decoded;
+} Interpreted;
+
+static SkrX64SystemInstruction recall_or_decode(const Interpreted *known,
+                                                const uint8_t *bytes, size_t size,
+                                                uint64_t pc) {
+    if (known->length && known->pc == pc && size >= known->length &&
+        !memcmp(known->bytes, bytes, known->length))
+        return known->decoded;
+    return skr_x64_decode_system(bytes, size, pc);
+}
+
 static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                 uint64_t code_start, uint64_t entry,
                                 size_t instruction_budget, SkrX64RunMode mode,
@@ -5142,6 +5162,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     /* A block left before its first instruction: interpret that one. */
     uint64_t stalled_pc = 0;
     int stalled = 0;
+    Interpreted interpreted[INTERPRETED_ENTRIES];
+    for (unsigned i = 0; i < INTERPRETED_ENTRIES; ++i) interpreted[i].length = 0;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     size_t progress_loops = 0;
     SkrX64ProgressSchedule progress_schedule = {0};
@@ -5205,8 +5227,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         const int interpret_here = stalled && pc == stalled_pc;
         stalled = 0;
         (void)interpret_here; /* Only builds with a translated-block cache read it. */
+        Interpreted *const known = &interpreted[(pc ^ pc >> 4) & (INTERPRETED_ENTRIES - 1u)];
 #ifdef X64_SHORT_PATH
-        if (space->paging && mode == SKR_X64_RUN_NATIVE && !interpret_here) {
+        const uint8_t *seen = known->length && known->pc == pc
+                                  ? fetch_resident(space, pc, known->length) : NULL;
+        if (space->paging && mode == SKR_X64_RUN_NATIVE && !interpret_here &&
+            !(seen && !memcmp(seen, known->bytes, known->length))) {
             const int taken = run_resident_block(space, result, borrowed, borrowed_victim,
                                                  scratch, pc, available, limit,
                                                  code_start, code_size, instruction_budget,
@@ -5319,7 +5345,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 const size_t first = space->system && available > 15 ? 15 : available;
                 copied = fetch_paged(space, pc, first, fetched, &fetch_fault);
                 if (space->system) {
-                    probe = skr_x64_decode_system(fetched, copied, pc);
+                    probe = recall_or_decode(known, fetched, copied, pc);
                     probed = !probe.incomplete;
                     if (probed && probe.opcode != SKR_X64_SYSTEM_NONE
 #if SKR_X64_INLINE_MEMORY
@@ -5358,7 +5384,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             && !prefix_entry
 #endif
-            ? (probed ? probe : skr_x64_decode_system(guest_bytes, available, pc))
+            ? (probed ? probe : recall_or_decode(known, guest_bytes, available, pc))
             : (SkrX64SystemInstruction){0};
 #if SKR_X64_INLINE_MEMORY
         if (mode == SKR_X64_RUN_NATIVE && space->paging && !interpret_here &&
@@ -5371,6 +5397,17 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto memory_fault;
         }
         int system_opcode = system_instruction.opcode != SKR_X64_SYSTEM_NONE;
+        /* SYSCALL stays out: the short path has its own way through it. */
+        if (system_opcode && !interpret_here &&
+            system_instruction.opcode != SKR_X64_SYSTEM_SYSCALL &&
+            !system_instruction.incomplete && system_instruction.length &&
+            system_instruction.length <= sizeof known->bytes &&
+            system_instruction.length <= available) {
+            known->pc = pc;
+            known->length = (uint8_t)system_instruction.length;
+            memcpy(known->bytes, guest_bytes, system_instruction.length);
+            known->decoded = system_instruction;
+        }
         if (!system_opcode && cache_ready && !interpret_here &&
             skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
                 SKR_BLOCK_CACHE_OK) {
