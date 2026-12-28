@@ -38,7 +38,12 @@
     ]
    },
    "executed": 6950945,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.001,
+    "replacement": 4.001,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -111,7 +116,12 @@
     ]
    },
    "executed": 3605381,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.001,
+    "replacement": 4.001,
+    "saved": 2.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -196,7 +206,12 @@
     ]
    },
    "executed": 2180201,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.001,
+    "replacement": 4.0,
+    "saved": 3.001,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -290,7 +305,12 @@
     ]
    },
    "executed": 5570006,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 4.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      1,
@@ -363,7 +383,12 @@
     ]
    },
    "executed": 2421241,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.0,
+    "replacement": 4.0,
+    "saved": 2.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -446,7 +471,12 @@
     ]
    },
    "executed": 4408927,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 4.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -519,7 +549,12 @@
     ]
    },
    "executed": 4131211,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.032,
+    "replacement": 5.25,
+    "saved": 0.782,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      6,
@@ -594,7 +629,12 @@
     ]
    },
    "executed": 4093455,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.002,
+    "replacement": 6.001,
+    "saved": 1.001,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -691,7 +731,12 @@
     ]
    },
    "executed": 3659558,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.501,
+    "replacement": 6.113,
+    "saved": 0.388,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      5,
@@ -786,7 +831,12 @@
     ]
    },
    "executed": 3605381,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.001,
+    "replacement": 4.001,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -859,7 +909,12 @@
     ]
    },
    "executed": 3234438,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.051,
+    "replacement": 5.251,
+    "saved": 0.8,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      6,
@@ -933,7 +988,12 @@
     ]
    },
    "executed": 3081633,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.098,
+    "replacement": 5.25,
+    "saved": 0.848,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      6,
@@ -1006,7 +1066,12 @@
     ]
    },
    "executed": 2862248,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 4.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -1081,7 +1146,12 @@
     ]
    },
    "executed": 2860149,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.001,
+    "replacement": 6.126,
+    "saved": 0.875,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -1176,7 +1246,12 @@
     ]
    },
    "executed": 2735393,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 2.125,
+    "replacement": 2.125,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1248,7 +1323,12 @@
     ]
    },
    "executed": 2421433,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 4.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -1320,7 +1400,12 @@
     ]
    },
    "executed": 2407222,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 5.0,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1392,7 +1477,12 @@
     ]
    },
    "executed": 2233872,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 4.0,
+    "replacement": 4.0,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1467,7 +1557,12 @@
     ]
    },
    "executed": 1872825,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.0,
+    "replacement": 5.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1565,7 +1660,12 @@
     ]
    },
    "executed": 1829779,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 4.01,
+    "saved": 0.99,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1663,7 +1763,12 @@
     ]
    },
    "executed": 1829779,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.0,
+    "replacement": 5.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1760,7 +1865,12 @@
     ]
    },
    "executed": 1829775,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 2.625,
+    "replacement": 2.125,
+    "saved": 0.5,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -1857,7 +1967,12 @@
     ]
    },
    "executed": 1814289,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.126,
+    "replacement": 5.0,
+    "saved": 1.126,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -1954,7 +2069,12 @@
     ]
    },
    "executed": 1747186,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.0,
+    "replacement": 7.0,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      13,
@@ -2051,7 +2171,12 @@
     ]
    },
    "executed": 1747186,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.0,
+    "replacement": 6.0,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -2148,7 +2273,12 @@
     ]
    },
    "executed": 1611801,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 2.625,
+    "replacement": 2.625,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -2246,7 +2376,12 @@
     ]
    },
    "executed": 1611799,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.375,
+    "replacement": 6.389,
+    "saved": 0.986,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      3,
@@ -2344,7 +2479,12 @@
     ]
    },
    "executed": 1574040,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 5.0,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -2443,7 +2583,12 @@
     ]
    },
    "executed": 7576402,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.342,
+    "replacement": 6.061,
+    "saved": 0.281,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      3,
@@ -2555,7 +2700,12 @@
     ]
    },
    "executed": 7355072,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.342,
+    "replacement": 6.293,
+    "saved": 0.049,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -2664,7 +2814,12 @@
     ]
    },
    "executed": 6188178,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.25,
+    "replacement": 5.0,
+    "saved": 0.25,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -2750,7 +2905,12 @@
     ]
    },
    "executed": 4073944,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.25,
+    "replacement": 5.0,
+    "saved": 0.25,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -2836,7 +2996,12 @@
     ]
    },
    "executed": 3771306,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.251,
+    "replacement": 5.0,
+    "saved": 0.251,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -2924,7 +3089,12 @@
     ]
    },
    "executed": 3659558,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.0,
+    "replacement": 6.063,
+    "saved": 0.937,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      5,
@@ -3032,7 +3202,12 @@
     ]
    },
    "executed": 3476294,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.0,
+    "replacement": 5.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -3121,7 +3296,12 @@
     ]
    },
    "executed": 3476283,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.0,
+    "replacement": 6.417,
+    "saved": 0.583,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -3233,7 +3413,12 @@
     ]
    },
    "executed": 3274905,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.376,
+    "replacement": 6.239,
+    "saved": 0.137,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      11,
@@ -3345,7 +3530,12 @@
     ]
    },
    "executed": 3198954,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.342,
+    "replacement": 6.061,
+    "saved": 0.281,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -3454,7 +3644,12 @@
     ]
    },
    "executed": 3004035,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.25,
+    "replacement": 5.02,
+    "saved": 0.23,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -3543,7 +3738,12 @@
     ]
    },
    "executed": 2945952,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.376,
+    "replacement": 6.417,
+    "saved": -0.041,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -3652,7 +3852,12 @@
     ]
    },
    "executed": 2584277,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.25,
+    "replacement": 5.0,
+    "saved": 0.25,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      3,
@@ -3741,7 +3946,12 @@
     ]
    },
    "executed": 2444082,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.445,
+    "replacement": 5.257,
+    "saved": 0.188,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -3850,7 +4060,12 @@
     ]
    },
    "executed": 2372835,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.256,
+    "replacement": 5.0,
+    "saved": 0.256,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      3,
@@ -3936,7 +4151,12 @@
     ]
    },
    "executed": 2330438,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.25,
+    "replacement": 5.0,
+    "saved": 0.25,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -4025,7 +4245,12 @@
     ]
    },
    "executed": 2286599,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.25,
+    "replacement": 6.25,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -4134,7 +4359,12 @@
     ]
    },
    "executed": 2263848,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.25,
+    "replacement": 5.0,
+    "saved": 0.25,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -4220,7 +4450,12 @@
     ]
    },
    "executed": 2214048,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.0,
+    "replacement": 5.0,
+    "saved": 1.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      2,
@@ -4307,7 +4542,12 @@
     ]
    },
    "executed": 2167213,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 8.0,
+    "replacement": 6.0,
+    "saved": 2.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      8,
@@ -4417,7 +4657,12 @@
     ]
    },
    "executed": 1971805,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.425,
+    "replacement": 5.449,
+    "saved": -0.024,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -4529,7 +4774,12 @@
     ]
    },
    "executed": 1829779,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.0,
+    "replacement": 5.0,
+    "saved": 0.0,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      6,
@@ -4641,7 +4891,12 @@
     ]
    },
    "executed": 1829775,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.549,
+    "replacement": 6.171,
+    "saved": 0.378,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -4753,7 +5008,12 @@
     ]
    },
    "executed": 1829775,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 6.343,
+    "replacement": 6.001,
+    "saved": 0.342,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      3,
@@ -4865,7 +5125,12 @@
     ]
    },
    "executed": 1710199,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.432,
+    "replacement": 5.25,
+    "saved": 0.182,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -4977,7 +5242,12 @@
     ]
    },
    "executed": 1694270,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.679,
+    "replacement": 5.375,
+    "saved": 0.304,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -5089,7 +5359,12 @@
     ]
    },
    "executed": 1635544,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 5.444,
+    "replacement": 5.25,
+    "saved": 0.194,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      0,
@@ -5201,7 +5476,12 @@
     ]
    },
    "executed": 1508056,
-   "measured_cycles": null,
+   "measured_cycles": {
+    "original": 7.286,
+    "replacement": 7.5,
+    "saved": -0.214,
+    "where": "Nintendo Switch Lite, Cortex-A57, microbenchmark"
+   },
    "_code": [
     [
      6,
