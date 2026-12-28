@@ -957,7 +957,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
 
     /* REX.X selects R12 with scale=8 while REX.B selects R13; disp8 is signed. */
     static const uint8_t r12_scale8_r13_negative_disp_sarw[] = {
-        0x66, 0x43, 0xd1, 0xbc, 0xe5, 0xfc
+        0x66, 0x43, 0xd1, 0x7c, 0xe5, 0xfc
     };
     assert(skr_x64_lift_system_block(r12_scale8_r13_negative_disp_sarw,
                                     sizeof r12_scale8_r13_negative_disp_sarw, pc, 1,
