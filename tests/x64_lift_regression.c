@@ -323,6 +323,21 @@ static void check_bit_scan(UsirProgram *program) {
         check_bit_scan_case(program,bsr_alias32,sizeof bsr_alias32,0,0,32,
                             input,highest,0,0);
     }
+    /* Exercise aliased 64-bit scans across mixed patterns, not only one-hot inputs. */
+    uint64_t alias64_pattern=UINT64_C(0x9e3779b97f4a7c15);
+    for (unsigned sample=0; sample<64; ++sample) {
+        alias64_pattern^=alias64_pattern<<13;
+        alias64_pattern^=alias64_pattern>>7;
+        alias64_pattern^=alias64_pattern<<17;
+        const uint64_t input=alias64_pattern | UINT64_C(1);
+        unsigned lowest=0, highest=63;
+        while (!(input & (UINT64_C(1)<<lowest))) ++lowest;
+        while (!(input & (UINT64_C(1)<<highest))) --highest;
+        check_bit_scan_case(program,bsf_alias,sizeof bsf_alias,0,0,64,
+                            input,lowest,0,0);
+        check_bit_scan_case(program,bsr_alias64,sizeof bsr_alias64,0,0,64,
+                            input,highest,0,0);
+    }
 
     check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
                         UINT64_C(0x8000000000000010), 4, 0, destination);
