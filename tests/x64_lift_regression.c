@@ -912,6 +912,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         0x66, 0x41, 0xd1, 0xbc, 0x24, 0x78, 0x56, 0x34, 0x12
     };
     for (size_t length = 1; length < sizeof complete_sarw_disp32; ++length) {
+        SkrX64SystemInstruction truncated =
+            skr_x64_decode_system(complete_sarw_disp32, length, pc);
+        assert(truncated.incomplete && truncated.length == 0);
         assert(skr_x64_lift_system_block(complete_sarw_disp32, length, pc, 1,
                                          program, &lift) == USIR_STATUS_UNSUPPORTED);
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
