@@ -975,6 +975,37 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(negative_disp32_ram[27] == 0x5a && negative_disp32_ram[30] == 0x5a);
     assert(negative_disp32_machine.registers[12] == UINT64_C(0x12345678) + 28);
     assert(negative_disp32_machine.flags & FLAG(DIRECTION));
+
+    /* INT32_MIN is the signed disp32 boundary, not a positive 2 GiB offset. */
+    const minimum_disp32_sarw[] = {
+        0x66, 0x41, 0xd1, 0xbc, 0x24, 0x00, 0x00, 0x00, 0x80
+    };
+    assert(skr_x64_lift_system_block(minimum_disp32_sarw,
+                                    sizeof minimum_disp32_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof minimum_disp32_sarw &&
+           lift.memory_access.displacement == -INT64_C(0x80000000) &&
+           lift.memory_access.base_register == 12 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t minimum_disp32_ram[40];
+    memset(minimum_disp32_ram, 0x3c, sizeof minimum_disp32_ram);
+    minimum_disp32_ram[28] = 0x03;
+    minimum_disp32_ram[29] = 0x80;
+    UsirMachine minimum_disp32_machine = {
+        .registers = {[12] = UINT64_C(0x80000000) + 28},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = minimum_disp32_ram,
+        .memory_size = sizeof minimum_disp32_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &minimum_disp32_machine) == 28);
+    assert(usir_execute(program, &minimum_disp32_machine, NULL) == USIR_STATUS_OK);
+    assert(minimum_disp32_ram[28] == 0x01 && minimum_disp32_ram[29] == 0xc0);
+    assert(minimum_disp32_ram[27] == 0x3c && minimum_disp32_ram[30] == 0x3c);
+    assert(minimum_disp32_machine.registers[12] == UINT64_C(0x80000000) + 28);
+    assert(minimum_disp32_machine.flags & FLAG(DIRECTION));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
