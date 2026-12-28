@@ -917,6 +917,14 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
         assert(program->instruction_count == 0 && program->value_count == 0);
     }
+    /* The complete form must retain the full signed displacement and RMW contract. */
+    assert(skr_x64_lift_system_block(complete_sarw_disp32, sizeof complete_sarw_disp32,
+                                     pc, 1, program, &lift) == USIR_STATUS_OK);
+    assert(!lift.needs_more && lift.bytes_consumed == sizeof complete_sarw_disp32 &&
+           lift.instruction_count == 1);
+    assert(lift.memory_access.width == 2 && lift.memory_access.base_register == 4 &&
+           lift.memory_access.displacement == UINT64_C(0x12345678) &&
+           lift.memory_access.is_read_modify_write);
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
