@@ -387,6 +387,23 @@ static void integer_extension_fixture(UsirOpcode opcode) {
 static void rejection_fixture(void) {
     UsirProgram program;
     SkrAarch64EmitResult result;
+
+    /* A sizing query must still validate the program pointer itself. */
+    assert(skr_aarch64_emit(NULL, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit(NULL, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(skr_aarch64_emit_machine(NULL, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit_machine(NULL, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+
     usir_program_init(&program);
     UsirType i32 = usir_type_integer(32);
 
@@ -425,6 +442,15 @@ static void rejection_fixture(void) {
     assert(result.code_size == 12);
     for (size_t index = 0; index < sizeof short_buffer; ++index)
         assert(short_buffer[index] == 0xa5);
+
+    /* NULL output is valid only for a zero-capacity sizing query. */
+    assert(skr_aarch64_emit(&program, NULL, 1, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit(&program, NULL, 1, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
 
     usir_program_reset(&program);
     for (unsigned index = 0; index <= SKR_AARCH64_MAX_SSA_VALUES; ++index) {
@@ -543,6 +569,15 @@ static void stateful_rejection_fixture(void) {
            result.failing_opcode == USIR_OP_GPU_THREAD_ID);
     for (size_t index = 0; index < sizeof output; ++index)
         assert(output[index] == 0x5a);
+
+    /* Reject the same invalid buffer pair without a diagnostics object. */
+    assert(skr_aarch64_emit_machine(&program, NULL, 1, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+    assert(skr_aarch64_emit_machine(&program, NULL, 1, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
 
     for (int opcode = USIR_OP_INVALID; opcode < USIR_OP_COUNT; ++opcode) {
         int expected = opcode == USIR_OP_CONSTANT ||
