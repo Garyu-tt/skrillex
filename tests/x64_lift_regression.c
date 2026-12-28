@@ -1047,13 +1047,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                fault_machine.memory_base == before_fault_machine.memory_base);
         assert(!memcmp(before_fault, ram, sizeof ram));
 
-        assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
-        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        /* Retry the same machine after restoring its accessible RAM extent. */
+        fault_machine.memory_size = sizeof ram;
+        assert(skr_x64_memory_address(&lift.memory_access, &fault_machine) == 32);
+        assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_OK);
         assert(ram[32] == 0x00 && ram[33] == 0xc0);
         assert(ram[31] == 0xb7 && ram[34] == 0xb7);
-        assert(machine.registers[13] == 8 &&
-               machine.registers[12] == r12_all_scale_cases[sample].index_value);
-        assert(machine.flags & FLAG(DIRECTION));
+        assert(fault_machine.registers[13] == 8 &&
+               fault_machine.registers[12] == r12_all_scale_cases[sample].index_value);
+        assert(fault_machine.flags & FLAG(DIRECTION));
+
     }
 
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
