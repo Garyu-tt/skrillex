@@ -917,6 +917,33 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
         assert(program->instruction_count == 0 && program->value_count == 0);
     }
+
+    /* The completed disp32 SIB form must retain its full address and execute. */
+    assert(skr_x64_lift_system_block(complete_sarw_disp32, sizeof complete_sarw_disp32,
+                                    pc, 1, program, &lift) == USIR_STATUS_OK);
+    assert(lift.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           lift.bytes_consumed == sizeof complete_sarw_disp32 &&
+           lift.instruction_count == 1 && lift.memory_access.width == 2 &&
+           lift.memory_access.base_register == 12 &&
+           lift.memory_access.displacement == INT64_C(0x12345678) &&
+           lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
+    uint8_t disp32_ram[40];
+    memset(disp32_ram, 0xa5, sizeof disp32_ram);
+    disp32_ram[28] = 0x01;
+    disp32_ram[29] = 0x80;
+    UsirMachine disp32_machine = {
+        .registers = {[12] = UINT64_C(28) - UINT64_C(0x12345678)},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = disp32_ram,
+        .memory_size = sizeof disp32_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &disp32_machine) == 28);
+    assert(usir_execute(program, &disp32_machine, NULL) == USIR_STATUS_OK);
+    assert(disp32_ram[28] == 0x00 && disp32_ram[29] == 0xc0);
+    assert(disp32_ram[27] == 0xa5 && disp32_ram[30] == 0xa5);
+    assert(disp32_machine.registers[12] == UINT64_C(28) - UINT64_C(0x12345678));
+    assert(disp32_machine.flags & FLAG(DIRECTION));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
