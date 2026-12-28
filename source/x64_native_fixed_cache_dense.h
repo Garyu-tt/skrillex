@@ -151,7 +151,7 @@ static inline SkrAarch64EmitStatus skr_x64_packed_emit(
         *head += room;
         return status;
     }
-#ifdef SKR_AARCH64_COPYPROP
+#if defined(SKR_AARCH64_COPYPROP) && !defined(SKR_AARCH64_STATIC_REGS)
     result->code_size = skr_aarch64_drop_moves(*code, result->code_size);
 #endif
     memcpy(*code + result->code_size, guest, kept);
@@ -177,6 +177,23 @@ static inline int skr_x64_packed_place(uint8_t *arena, const uint8_t *source, si
     memcpy(*code + size, guest, kept);
     return 1;
 }
+#ifdef SKR_AARCH64_STATIC_REGS
+/* Most blocks run once, and the optimiser costs more than it could save there,
+ * so it runs when a block is wanted a second time, before anything can chain to
+ * it. The code only shrinks, in place. Returns nonzero if it has to be
+ * published again. */
+static inline int skr_x64_packed_optimize(uint8_t *code, SkrX64FixedCacheEntry *entry)
+{
+    if (entry->optimized) return 0;
+    entry->optimized = 1;
+    const size_t size = skr_aarch64_drop_moves(code, entry->code_size);
+    memmove(code + size, entry->guest, entry->kept);
+    entry->guest = code + size;
+    entry->code_size = size;
+    return 1;
+}
+#endif
+
 /* Second chance: move a hot block's position-independent code and its guest
  * bytes to the head. The caller must publish it (cache maintenance) before
  * executing it. */

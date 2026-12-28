@@ -4650,6 +4650,11 @@ static __attribute__((noinline)) int run_resident_block(
         be->published_pe = pe;
     } else {
         slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
+#ifdef SKR_AARCH64_STATIC_REGS
+        const int rewritten = skr_x64_packed_optimize(slot, be);
+#else
+        const int rewritten = 0;
+#endif
         if (be->uses != UINT32_MAX) ++be->uses;
 #if defined(SKR_X64_CHAIN_LINKS) && SKR_X64_CHAIN_BLOCKS > 1
         const uint64_t head_now = *skr_x64_packed_head(scratch);
@@ -4672,19 +4677,26 @@ static __attribute__((noinline)) int run_resident_block(
     defined(__aarch64__)
         /* One coherent execution context and a slot this cache published: the
          * per-call checks of execute_fixed have nothing left to find. */
+        if (!rewritten) {
 #ifdef SKR_AARCH64_STATIC_REGS
-        execution.machine_status = skr_aarch64_static_enter(next, slot);
+            execution.machine_status = skr_aarch64_static_enter(next, slot);
 #else
-        execution.machine_status =
-            ((UsirStatus (*)(UsirMachine *))(uintptr_t)slot)(next);
+            execution.machine_status =
+                ((UsirStatus (*)(UsirMachine *))(uintptr_t)slot)(next);
 #endif
-        execution.executed = 1;
-        result->native_status =
-            (unsigned)execution.machine_status > (unsigned)USIR_STATUS_NO_TERMINATOR
-                ? SKR_NATIVE_CODE_INVALID_RETURN : SKR_NATIVE_CODE_OK;
+            execution.executed = 1;
+            result->native_status =
+                (unsigned)execution.machine_status > (unsigned)USIR_STATUS_NO_TERMINATOR
+                    ? SKR_NATIVE_CODE_INVALID_RETURN : SKR_NATIVE_CODE_OK;
+        } else {
+            result->native_status = skr_native_code_execute_machine(slot, be->code_size,
+                                                                    next, &execution);
+        }
 #else
-        result->native_status = skr_native_code_execute_fixed_hit_in_place(
-            slot, be->code_size, be->published_pe, next, &execution);
+        result->native_status =
+            rewritten ? skr_native_code_execute_machine(slot, be->code_size, next, &execution)
+                      : skr_native_code_execute_fixed_hit_in_place(
+                            slot, be->code_size, be->published_pe, next, &execution);
 #endif
     }
 #else
@@ -5619,6 +5631,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 } else {
                     slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
                     if (be->uses != UINT32_MAX) ++be->uses;
+#ifdef SKR_AARCH64_STATIC_REGS
+                    if (skr_x64_packed_optimize(slot, be))
+                        result->native_status = skr_native_code_execute_machine(
+                            slot, be->code_size, &next, &execution);
+                    else
+#endif
                     result->native_status = skr_native_code_execute_fixed_hit(
                         slot, be->code_size, be->published_pe, &next, &execution);
                 }

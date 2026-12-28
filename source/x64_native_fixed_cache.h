@@ -59,6 +59,7 @@ typedef struct SkrX64FixedCacheEntry {
     uint8_t cannot_fail;  /* no error path once needs_defined flags are defined */
     uint8_t needs_defined;
     uint8_t overwrites_flags; /* a predecessor may leave the flags unwritten */
+    uint8_t optimized;        /* skr_aarch64_drop_moves has run over the code */
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     uint32_t uses;      /* hits since the code was last written */
     uint32_t kept;      /* guest bytes that identify the block */
@@ -308,6 +309,7 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
     entry->cannot_fail = 0; /* The emitter's caller knows better. */
     entry->needs_defined = 0;
     entry->overwrites_flags = 0;
+    entry->optimized = 0;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     /* The bytes went into the ring with the code; the caller points at them. */
     (void)bytes;
