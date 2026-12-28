@@ -977,7 +977,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(negative_disp32_machine.flags & FLAG(DIRECTION));
 
     /* INT32_MIN is the signed disp32 boundary, not a positive 2 GiB offset. */
-    const minimum_disp32_sarw[] = {
+    static const uint8_t minimum_disp32_sarw[] = {
         0x66, 0x41, 0xd1, 0xbc, 0x24, 0x00, 0x00, 0x00, 0x80
     };
     assert(skr_x64_lift_system_block(minimum_disp32_sarw,
