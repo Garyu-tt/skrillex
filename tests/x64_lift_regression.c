@@ -1252,6 +1252,42 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(maximum_disp32_ram[27] == 0xc3 && maximum_disp32_ram[30] == 0xc3);
     assert(maximum_disp32_machine.registers[12] == UINT64_C(28) - UINT64_C(0x7fffffff));
     assert(maximum_disp32_machine.flags & FLAG(DIRECTION));
+
+    /* A 16-bit SARW at UINT64_MAX must fault rather than wrap its second byte. */
+    static const uint8_t top_address_sarw[] = {
+        0x66, 0x41, 0xd1, 0x7c, 0x24, 0x00
+    };
+    assert(skr_x64_lift_system_block(top_address_sarw, sizeof top_address_sarw,
+                                    pc, 1, program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof top_address_sarw &&
+           lift.memory_access.base_register == 12 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t top_address_ram[2] = {0x01, 0x80};
+    UsirMachine top_address_machine = {
+        .registers = {[12] = UINT64_MAX},
+        .flags = FLAG(DIRECTION) | FLAG(CARRY),
+        .defined_flags = ALL_FLAGS,
+        .memory = top_address_ram,
+        .memory_size = sizeof top_address_ram,
+        .memory_base = UINT64_MAX
+    };
+    const UsirMachine top_address_before = top_address_machine;
+    const uint8_t top_address_bytes_before[sizeof top_address_ram] = {
+        top_address_ram[0], top_address_ram[1]
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &top_address_machine) == UINT64_MAX);
+    assert(usir_execute(program, &top_address_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(!memcmp(top_address_machine.registers, top_address_before.registers,
+                   sizeof top_address_machine.registers));
+    assert(top_address_machine.flags == top_address_before.flags &&
+           top_address_machine.defined_flags == top_address_before.defined_flags &&
+           top_address_machine.next_pc == top_address_before.next_pc &&
+           top_address_machine.memory == top_address_before.memory &&
+           top_address_machine.memory_base == top_address_before.memory_base &&
+           top_address_machine.memory_size == top_address_before.memory_size);
+    assert(!memcmp(top_address_ram, top_address_bytes_before, sizeof top_address_ram));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
