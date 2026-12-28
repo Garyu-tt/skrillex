@@ -904,8 +904,11 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     for (size_t length = 1; length < sizeof complete_sarw; ++length) {
         SkrX64SystemInstruction partial =
             skr_x64_decode_system(complete_sarw, length, pc);
-        assert(partial.opcode == SKR_X64_SYSTEM_NONE && partial.incomplete &&
-               !partial.length);
+        assert(partial.opcode == SKR_X64_SYSTEM_NONE && !partial.length);
+        if (length < 3)
+            assert(partial.incomplete); /* Prefix-only fetch is incomplete. */
+        else
+            assert(!partial.incomplete); /* D1 is outside the system decoder's opcode set. */
         assert(skr_x64_lift_system_block(complete_sarw, length, pc, 1,
                                          program, &lift) == USIR_STATUS_UNSUPPORTED);
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
