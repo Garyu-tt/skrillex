@@ -331,6 +331,11 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT16_C(0x8010), 15, 0, 0);
     check_bit_scan_case(program, bsr_alias16, sizeof bsr_alias16, 9, 9, 16,
                         UINT64_C(0xfeedface12348010), 15, 0, 0);
+    static const uint8_t bsr_alias32[] = {0x45, 0x0f, 0xbd, 0xc9}; /* BSR r9d,r9d */
+    check_bit_scan_case(program, bsr_alias32, sizeof bsr_alias32, 9, 9, 32,
+                        UINT64_C(0xfeedface80000000), 31, 0, 0);
+    check_bit_scan_case(program, bsr_alias32, sizeof bsr_alias32, 9, 9, 32,
+                        UINT64_C(0xfeedface00000000), 0, 1, 0);
     static const uint8_t bsf_alias16[] = {0x66, 0x45, 0x0f, 0xbc, 0xc9}; /* BSF r9w,r9w */
     check_bit_scan_case(program, bsf_alias16, sizeof bsf_alias16, 9, 9, 16,
                         UINT64_C(0xdeadbeef98760010), 4, 0, 0);
