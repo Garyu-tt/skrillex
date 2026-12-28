@@ -230,6 +230,114 @@ static void check_alu(UsirProgram *program) {
            (FLAG(DIRECTION) | FLAG(ZERO) | FLAG(PARITY)));
 }
 
+static void check_bit_scan_case(UsirProgram *program,
+                                  const uint8_t *code, size_t code_size,
+                                  unsigned source, unsigned destination,
+                                  unsigned width, uint64_t input,
+                                  unsigned expected_index, int zero_input,
+                                  uint64_t initial_destination) {
+    const uint64_t undefined_flags = FLAG(CARRY) | FLAG(OVERFLOW) |
+                                     FLAG(SIGN) | FLAG(AUXILIARY) |
+                                     FLAG(PARITY);
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_block(code, code_size, 0, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.instruction_count == 1 &&
+           result.bytes_consumed == code_size);
+
+    UsirMachine machine = {.flags = ALL_FLAGS, .defined_flags = ALL_FLAGS};
+    machine.registers[source] = input;
+    machine.registers[destination] =
+        source == destination ? input : initial_destination;
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+
+    uint64_t expected_destination;
+    if (zero_input) {
+        /* The implementation chooses the prior destination as its stable
+         * value for the architecturally undefined zero-source result. */
+        expected_destination = source == destination ? input : initial_destination;
+    } else if (width == 16) {
+        expected_destination =
+            (initial_destination & ~UINT64_C(0xffff)) | expected_index;
+    } else if (width == 32) {
+        expected_destination = (uint32_t)expected_index;
+    } else {
+        expected_destination = expected_index;
+    }
+    assert(machine.registers[destination] == expected_destination);
+    assert(machine.defined_flags == (ALL_FLAGS & ~undefined_flags));
+    assert((machine.flags & FLAG(ZERO)) ==
+           (zero_input ? FLAG(ZERO) : 0));
+    assert(machine.flags & FLAG(DIRECTION));
+}
+
+static void check_bit_scan(UsirProgram *program) {
+    static const uint8_t bsf64[] = {0x48, 0x0f, 0xbc, 0xc1}; /* BSF rax,rcx */
+    static const uint8_t bsr64[] = {0x49, 0x0f, 0xbd, 0xd0}; /* BSR rdx,r8 */
+    static const uint8_t bsf32[] = {0x0f, 0xbc, 0xc1};       /* BSF eax,ecx */
+    static const uint8_t bsf16[] = {0x66, 0x45, 0x0f, 0xbc, 0xca}; /* BSF r9w,r10w */
+    static const uint8_t bsr32[] = {0x45, 0x0f, 0xbd, 0xca}; /* BSR r9d,r10d */
+    static const uint8_t bsr16[] = {0x66, 0x45, 0x0f, 0xbd, 0xca}; /* BSR r9w,r10w */
+    static const uint8_t bsf_alias[] = {0x48, 0x0f, 0xbc, 0xc0}; /* BSF rax,rax */
+    const uint64_t destination = UINT64_C(0xfeedface12345678);
+
+    for (unsigned bit = 0; bit < 64; ++bit) {
+        const uint64_t input = UINT64_C(1) << bit;
+        check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
+                            input, bit, 0, destination);
+        check_bit_scan_case(program, bsr64, sizeof bsr64, 8, 2, 64,
+                            input, bit, 0, destination);
+    }
+
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        const uint32_t input = UINT32_C(1) << bit;
+        check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                            input, bit, 0, destination);
+        check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
+                            input, bit, 0, destination);
+    }
+    for (unsigned bit = 0; bit < 16; ++bit) {
+        const uint16_t input = (uint16_t)(UINT16_C(1) << bit);
+        check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
+                            input, bit, 0, destination);
+        check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
+                            input, bit, 0, destination);
+    }
+
+    check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
+                        UINT64_C(0x8000000000000010), 4, 0, destination);
+    check_bit_scan_case(program, bsr64, sizeof bsr64, 8, 2, 64,
+                        UINT64_C(0x8000000000000010), 63, 0, destination);
+    check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                        UINT32_C(0x80000010), 4, 0, destination);
+    check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
+                        UINT16_C(0x8010), 4, 0, destination);
+    check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
+                        UINT32_C(0x80000010), 31, 0, destination);
+    check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
+                        UINT16_C(0x8010), 15, 0, destination);
+    check_bit_scan_case(program, bsf_alias, sizeof bsf_alias, 0, 0, 64,
+                        UINT64_C(0x1000), 12, 0, UINT64_C(0x1000));
+
+    check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsr64, sizeof bsr64, 8, 2, 64,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
+                        0, 0, 1, destination);
+
+    static const uint8_t memory_bsf[] = {0x0f, 0xbc, 0x00};
+    static const uint8_t memory_bsr[] = {0x0f, 0xbd, 0x00};
+    assert(skr_x64_lift_block(memory_bsf, sizeof memory_bsf, 0,
+                              program, NULL) == USIR_STATUS_UNSUPPORTED);
+    assert(!program->instruction_count && !program->value_count);
+    assert(skr_x64_lift_block(memory_bsr, sizeof memory_bsr, 0,
+                              program, NULL) == USIR_STATUS_UNSUPPORTED);
+    assert(!program->instruction_count && !program->value_count);
+}
+
 static void check_dispatch(UsirProgram *program) {
     const uint64_t pc = UINT64_C(0xffff800180001234);
     static const uint8_t short_jump[] = {0x90, 0xeb, 0xfc, 0xc3};
@@ -983,6 +1091,7 @@ int main(void) {
     check_immediate_moves(&program);
     check_register_moves(&program);
     check_alu(&program);
+    check_bit_scan(&program);
     check_dispatch(&program);
     check_conditional_dispatch(&program);
     check_memory_moves(&program);
