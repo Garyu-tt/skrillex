@@ -828,33 +828,38 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(load_index < store_index && store_index < first_flag_write && store_count == 1);
 
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
-        uint8_t ram[40];
-        memset(ram, 0xa5, sizeof ram);
-        ram[28] = (uint8_t)cases[sample].input;
-        ram[29] = (uint8_t)(cases[sample].input >> 8);
-        UsirMachine machine = {
-            .registers = {[12] = 0},
-            .flags = FLAG(DIRECTION),
-            .defined_flags = ALL_FLAGS,
-            .memory = ram,
-            .memory_size = sizeof ram
-        };
-        assert(skr_x64_memory_address(&lift.memory_access, &machine) == 28);
-        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
-        const uint16_t observed = (uint16_t)ram[28] | (uint16_t)ram[29] << 8;
-        assert(observed == cases[sample].output);
-        assert(ram[27] == 0xa5 && ram[30] == 0xa5);
-        assert(machine.registers[12] == 0);
-        assert(machine.flags & FLAG(DIRECTION));
-        const uint64_t defined = ALL_FLAGS & ~FLAG(AUXILIARY);
-        assert(machine.defined_flags == defined);
-        assert((machine.flags & (FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(PARITY) |
-                                 FLAG(ZERO) | FLAG(SIGN))) ==
-               (((cases[sample].flags & 0x001u) ? FLAG(CARRY) : 0) |
-                ((cases[sample].flags & 0x004u) ? FLAG(PARITY) : 0) |
-                ((cases[sample].flags & 0x040u) ? FLAG(ZERO) : 0) |
-                ((cases[sample].flags & 0x080u) ? FLAG(SIGN) : 0)));
-        assert(!(machine.flags & FLAG(OVERFLOW)));
+        /* Exercise both naturally aligned and odd-address word operands. */
+        for (uint64_t address_low_bit = 0; address_low_bit < 2; ++address_low_bit) {
+            uint8_t ram[40];
+            memset(ram, 0xa5, sizeof ram);
+            const size_t address = 28u + (size_t)address_low_bit;
+            ram[address] = (uint8_t)cases[sample].input;
+            ram[address + 1] = (uint8_t)(cases[sample].input >> 8);
+            UsirMachine machine = {
+                .registers = {[12] = address_low_bit},
+                .flags = FLAG(DIRECTION),
+                .defined_flags = ALL_FLAGS,
+                .memory = ram,
+                .memory_size = sizeof ram
+            };
+            assert(skr_x64_memory_address(&lift.memory_access, &machine) == address);
+            assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+            const uint16_t observed = (uint16_t)ram[address] |
+                                      (uint16_t)ram[address + 1] << 8;
+            assert(observed == cases[sample].output);
+            assert(ram[address - 1] == 0xa5 && ram[address + 2] == 0xa5);
+            assert(machine.registers[12] == address_low_bit);
+            assert(machine.flags & FLAG(DIRECTION));
+            const uint64_t defined = ALL_FLAGS & ~FLAG(AUXILIARY);
+            assert(machine.defined_flags == defined);
+            assert((machine.flags & (FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(PARITY) |
+                                     FLAG(ZERO) | FLAG(SIGN))) ==
+                   (((cases[sample].flags & 0x001u) ? FLAG(CARRY) : 0) |
+                    ((cases[sample].flags & 0x004u) ? FLAG(PARITY) : 0) |
+                    ((cases[sample].flags & 0x040u) ? FLAG(ZERO) : 0) |
+                    ((cases[sample].flags & 0x080u) ? FLAG(SIGN) : 0)));
+            assert(!(machine.flags & FLAG(OVERFLOW)));
+        }
     }
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
     const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
