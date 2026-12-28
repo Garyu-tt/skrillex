@@ -1052,7 +1052,20 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(usir_execute(program, &crossing_fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
         assert(crossing_fault_machine.flags == machine.flags &&
                crossing_fault_machine.defined_flags == machine.defined_flags);
+        assert(crossing_fault_machine.registers[13] == 7 &&
+               crossing_fault_machine.registers[12] == machine.registers[12]);
         assert(!memcmp(before_crossing_fault, ram, sizeof ram));
+
+        /* Restore the accessible extent and retry the exact same lifted
+         * instruction at the crossing address.  The failed attempt must not
+         * retire or poison the instruction's next execution. */
+        crossing_fault_machine.memory_size = sizeof ram;
+        assert(usir_execute(program, &crossing_fault_machine, NULL) == USIR_STATUS_OK);
+        assert(ram[30] == 0xb7 && ram[31] == 0xdb &&
+               ram[32] == 0x00 && ram[33] == 0x80);
+        assert(crossing_fault_machine.registers[13] == 7 &&
+               crossing_fault_machine.registers[12] == machine.registers[12]);
+        assert(crossing_fault_machine.flags & FLAG(DIRECTION));
 
         assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
