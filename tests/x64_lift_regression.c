@@ -966,7 +966,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            lift.memory_access.base_register == 13 &&
            lift.memory_access.index_register == 12 &&
            lift.memory_access.scale_shift == 3 &&
-           lift.memory_access.displacement == -4 &&
+           lift.memory_access.displacement == UINT64_C(0xfffffffffffffffc) &&
            lift.memory_access.width == 2 &&
            lift.memory_access.is_read_modify_write &&
            lift.memory_access.is_ram_only);
