@@ -866,9 +866,20 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     /* Keep the new decoder gate narrow: register SARW and memory SHLW stay unsupported. */
     const uint8_t register_sarw[] = {0x66, 0xd1, 0xf8};
     const uint8_t memory_shlw[] = {0x66, 0x41, 0xd1, 0x64, 0x24, 0x1c};
+    const uint8_t gs_override[] = {0x65, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint8_t rex_w_sarw[] = {0x66, 0x49, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint8_t immediate_memory_sarw[] = {0x66, 0x41, 0xc1, 0x7c, 0x24, 0x1c, 0x01};
     assert(skr_x64_lift_system_block(register_sarw, sizeof register_sarw, pc, 1, program, &lift) ==
            USIR_STATUS_UNSUPPORTED);
     assert(skr_x64_lift_system_block(memory_shlw, sizeof memory_shlw, pc, 1, program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_system_block(gs_override, sizeof gs_override, pc, 1, program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_system_block(rex_w_sarw, sizeof rex_w_sarw, pc, 1, program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_system_block(immediate_memory_sarw, sizeof immediate_memory_sarw,
+                                     pc, 1, program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_block(bytes, sizeof bytes, pc, program, &lift) ==
            USIR_STATUS_UNSUPPORTED);
 }
 
