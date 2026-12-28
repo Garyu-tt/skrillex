@@ -78,14 +78,69 @@ static uint64_t block_all(void) {
     return old;
 }
 
+/* A signal recorded here and blocked before its handler ran is the kernel's
+ * again, pending, where sigwait, sigpending and signalfd find it. */
+static void set_guest_mask(uint64_t next) {
+    GuestThread *t = guest_self;
+    block_all();
+    for (unsigned i = 0; i < t->queued;) {
+        const int signal = t->queue[i].si_signo;
+        if (!(next & BIT(signal)) ||
+            syscall(SYS_rt_tgsigqueueinfo, getpid(), syscall(SYS_gettid), signal, &t->queue[i])) {
+            ++i;
+            continue;
+        }
+        memmove(t->queue + i, t->queue + i + 1, (t->queued - i - 1) * sizeof t->queue[0]);
+        --t->queued;
+    }
+    set_host_mask(next);
+}
+
+void signals_remasked(void) {
+    if (guest_self->queued) set_guest_mask(host_mask());
+}
+
 static int synchronous(int signal) {
     return signal == SIGSEGV || signal == SIGBUS || signal == SIGFPE || signal == SIGILL ||
            signal == SIGTRAP;
 }
 
+/* skr_guest_syscall(arrived, nr, a...): SYSCALL unless a signal was recorded.
+ * From the look at `arrived` to the SVC the handler can still turn it back. */
+__asm__(".pushsection .text\n"
+        ".p2align 2\n"
+        ".global skr_guest_syscall\n.hidden skr_guest_syscall\n"
+        ".type skr_guest_syscall, %function\n"
+        "skr_guest_syscall:\n"
+        "mov x9, x0\nmov x8, x1\n"
+        "mov x0, x2\nmov x1, x3\nmov x2, x4\nmov x3, x5\nmov x4, x6\nmov x5, x7\n"
+        ".global skr_guest_syscall_check\n.hidden skr_guest_syscall_check\n"
+        "skr_guest_syscall_check:\n"
+        "ldr w10, [x9]\n"
+        "cbnz w10, skr_guest_syscall_abort\n"
+        ".global skr_guest_syscall_svc\n.hidden skr_guest_syscall_svc\n"
+        "skr_guest_syscall_svc:\n"
+        "svc #0\n"
+        "ret\n"
+        ".global skr_guest_syscall_abort\n.hidden skr_guest_syscall_abort\n"
+        "skr_guest_syscall_abort:\n"
+        "mov x0, #-513\n"
+        "ret\n"
+        ".size skr_guest_syscall, . - skr_guest_syscall\n"
+        ".popsection\n");
+long skr_guest_syscall(const volatile unsigned *arrived, long nr, long a, long b, long c, long d,
+                       long e, long f) __attribute__((visibility("hidden")));
+extern const char skr_guest_syscall_check[] __attribute__((visibility("hidden")));
+extern const char skr_guest_syscall_svc[] __attribute__((visibility("hidden")));
+extern const char skr_guest_syscall_abort[] __attribute__((visibility("hidden")));
+_Static_assert(GUEST_NOT_STARTED == -513, "the stub's answer");
+
+int64_t signals_syscall(long nr, long a, long b, long c, long d, long e, long f) {
+    return skr_guest_syscall(&guest_self->arrived, nr, a, b, c, d, e, f);
+}
+
 /* The host handler of every caught signal; it runs with all signals blocked. */
 static void record(int signal, siginfo_t *info, void *context) {
-    (void)context;
     if (info->si_code > 0 && info->si_code != SI_KERNEL && synchronous(signal)) {
         /* A fault of the runtime itself: let it happen again, and kill. */
         const KernelAction fatal = {.handler = X_SIG_DFL};
@@ -94,6 +149,11 @@ static void record(int signal, siginfo_t *info, void *context) {
     }
     GuestThread *t = guest_self;
     if (!t) return;
+    t->arrived = 1;
+    ucontext_t *const interrupted = context;
+    const uintptr_t pc = (uintptr_t)interrupted->uc_mcontext.pc;
+    if (pc >= (uintptr_t)skr_guest_syscall_check && pc <= (uintptr_t)skr_guest_syscall_svc)
+        interrupted->uc_mcontext.pc = (uintptr_t)skr_guest_syscall_abort;
     if (signal < 32) /* standard signals do not queue */
         for (unsigned i = 0; i < t->queued; ++i)
             if (t->queue[i].si_signo == signal) return;
@@ -329,7 +389,7 @@ static void enter(Guest *g, int signal, const siginfo_t *info, uint64_t mask,
     }
     mask |= action.mask;
     if (!(action.flags & X_NODEFER)) mask |= BIT(signal);
-    set_host_mask(mask & ~UNMASKABLE);
+    set_guest_mask(mask & ~UNMASKABLE);
 }
 
 /* The queued signal to take next under `mask`: the lowest number, oldest first. */
@@ -385,14 +445,14 @@ void signals_deliver(Guest *g) {
     }
     if (t->restore_mask) { /* the wait ended with nothing to run */
         t->restore_mask = 0;
-        set_host_mask(t->saved_mask);
+        set_guest_mask(t->saved_mask);
     }
 }
 
 /* A wait under a temporary mask ended with a signal: its handler runs under
  * that mask, and returning from it brings `old` back. */
 void signals_after_wait(uint64_t temporary, uint64_t old) {
-    set_host_mask(temporary & ~UNMASKABLE);
+    set_guest_mask(temporary & ~UNMASKABLE);
     guest_self->saved_mask = old;
     guest_self->restore_mask = 1;
 }
@@ -437,7 +497,7 @@ int signals_return(Guest *g) {
     s->rflags = (c->eflags & SKR_X64_SYSTEM_RFLAGS_MASK) |
                 SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF;
     s->defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
-    set_host_mask(frame.mask & ~UNMASKABLE);
+    set_guest_mask(frame.mask & ~UNMASKABLE);
     if (frame.uc_stack.flags & X_SS_AUTODISARM) {
         guest_self->alt_sp = frame.uc_stack.sp;
         guest_self->alt_size = frame.uc_stack.size;

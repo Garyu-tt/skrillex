@@ -25,6 +25,7 @@ typedef struct GuestThread {
      * Written by the host handler: change it only with signals blocked. */
     siginfo_t queue[GUEST_SIGNAL_QUEUE];
     volatile unsigned queued;
+    volatile unsigned arrived; /* a signal was recorded since it was last cleared */
     uint64_t saved_mask; /* what to block again after a masked wait */
     int restore_mask;
     uint64_t alt_sp, alt_size; /* sigaltstack */
@@ -88,6 +89,11 @@ void signals_after_wait(uint64_t temporary, uint64_t old);
 int signals_deliverable(void);
 int signals_restart(Guest *g); /* the next one to run asks for SA_RESTART */
 void signals_deliver(Guest *g); /* enter the handlers of what is queued */
+void signals_remasked(void); /* the guest changed its mask */
+/* A host system call that may sleep, made so that no recorded signal can slip in
+ * front of it: one that arrives before the call is entered leaves it unmade. */
+int64_t signals_syscall(long nr, long a, long b, long c, long d, long e, long f);
+#define GUEST_NOT_STARTED (-513) /* ERESTARTNOINTR, which no call returns */
 int signals_return(Guest *g);   /* rt_sigreturn; 0: the frame is not readable */
 /* A guest fault: 0 when a handler was entered, else the signal that kills. */
 int signals_fault(Guest *g, SkrX64RunStatus status, const SkrX64RunResult *result);
