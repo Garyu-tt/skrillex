@@ -921,6 +921,120 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            r13_indexed_sib_machine.registers[9] == 5);
     assert(r13_indexed_sib_machine.flags & FLAG(DIRECTION));
 
+    /* REX.X turns SIB index=4 from the no-index sentinel into R12. */
+    static const uint8_t r12_index_r13_base_sarw[] = {
+        0x66, 0x43, 0xd1, 0xbc, 0x65, 0x00, 0x00, 0x00, 0x00
+    };
+    assert(skr_x64_lift_system_block(r12_index_r13_base_sarw,
+                                    sizeof r12_index_r13_base_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof r12_index_r13_base_sarw &&
+           lift.memory_access.base_register == 13 &&
+           lift.memory_access.index_register == 12 &&
+           lift.memory_access.scale_shift == 1 &&
+           lift.memory_access.displacement == 0 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t r12_index_ram[48];
+    memset(r12_index_ram, 0x91, sizeof r12_index_ram);
+    r12_index_ram[32] = 0x01;
+    r12_index_ram[33] = 0x80;
+    UsirMachine r12_index_machine = {
+        .registers = {[13] = 8, [12] = 12},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = r12_index_ram,
+        .memory_size = sizeof r12_index_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &r12_index_machine) == 32);
+    assert(usir_execute(program, &r12_index_machine, NULL) == USIR_STATUS_OK);
+    assert(r12_index_ram[32] == 0x00 && r12_index_ram[33] == 0xc0);
+    assert(r12_index_ram[31] == 0x91 && r12_index_ram[34] == 0x91);
+    assert(r12_index_machine.registers[13] == 8 &&
+           r12_index_machine.registers[12] == 12);
+    assert(r12_index_machine.flags & FLAG(DIRECTION));
+
+    /* SIB scale=8 with REX.X=1 selects R12; REX.B=1 selects R13. */
+    static const uint8_t r12_scale8_r13_base_sarw[] = {
+        0x66, 0x43, 0xd1, 0xbc, 0xe5, 0x08, 0x00, 0x00, 0x00
+    };
+    assert(skr_x64_lift_system_block(r12_scale8_r13_base_sarw,
+                                    sizeof r12_scale8_r13_base_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof r12_scale8_r13_base_sarw &&
+           lift.memory_access.base_register == 13 &&
+           lift.memory_access.index_register == 12 &&
+           lift.memory_access.scale_shift == 3 &&
+           lift.memory_access.displacement == 8 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t r12_scale8_ram[48];
+    memset(r12_scale8_ram, 0x93, sizeof r12_scale8_ram);
+    r12_scale8_ram[32] = 0x01;
+    r12_scale8_ram[33] = 0x80;
+    UsirMachine r12_scale8_machine = {
+        .registers = {[13] = 8, [12] = 2},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = r12_scale8_ram,
+        .memory_size = sizeof r12_scale8_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &r12_scale8_machine) == 32);
+    assert(usir_execute(program, &r12_scale8_machine, NULL) == USIR_STATUS_OK);
+    assert(r12_scale8_ram[32] == 0x00 && r12_scale8_ram[33] == 0xc0);
+    assert(r12_scale8_ram[31] == 0x93 && r12_scale8_ram[34] == 0x93);
+    assert(r12_scale8_machine.registers[13] == 8 &&
+           r12_scale8_machine.registers[12] == 2);
+    assert(r12_scale8_machine.flags & FLAG(DIRECTION));
+
+    /* REX.X makes SIB index=4 select R12 at every legal scale. */
+    static const struct {
+        uint8_t sib;
+        unsigned scale_shift;
+        uint64_t index_value;
+    } r12_all_scale_cases[] = {
+        {0x25, 0, 16}, /* scale=1: R13(8) + R12(16) + disp32(8) */
+        {0xa5, 2, 4}   /* scale=4: R13(8) + R12(4)*4 + disp32(8) */
+    };
+    for (size_t sample = 0;
+         sample < sizeof r12_all_scale_cases / sizeof r12_all_scale_cases[0];
+         ++sample) {
+        uint8_t encoded[] = {
+            0x66, 0x43, 0xd1, 0xbc, r12_all_scale_cases[sample].sib,
+            0x08, 0x00, 0x00, 0x00
+        };
+        assert(skr_x64_lift_system_block(encoded, sizeof encoded, pc, 1,
+                                        program, &lift) == USIR_STATUS_OK);
+        assert(lift.bytes_consumed == sizeof encoded &&
+               lift.memory_access.base_register == 13 &&
+               lift.memory_access.index_register == 12 &&
+               lift.memory_access.scale_shift == r12_all_scale_cases[sample].scale_shift &&
+               lift.memory_access.displacement == 8 &&
+               lift.memory_access.width == 2 &&
+               lift.memory_access.is_read_modify_write &&
+               lift.memory_access.is_ram_only);
+        uint8_t ram[48];
+        memset(ram, 0xb7, sizeof ram);
+        ram[32] = 0x01;
+        ram[33] = 0x80;
+        UsirMachine machine = {
+            .registers = {[13] = 8, [12] = r12_all_scale_cases[sample].index_value},
+            .flags = FLAG(DIRECTION),
+            .defined_flags = ALL_FLAGS,
+            .memory = ram,
+            .memory_size = sizeof ram
+        };
+        assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(ram[32] == 0x00 && ram[33] == 0xc0);
+        assert(ram[31] == 0xb7 && ram[34] == 0xb7);
+        assert(machine.registers[13] == 8 &&
+               machine.registers[12] == r12_all_scale_cases[sample].index_value);
+        assert(machine.flags & FLAG(DIRECTION));
+    }
+
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
     const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint8_t fs_override[] = {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
