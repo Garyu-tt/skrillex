@@ -907,6 +907,24 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
         assert(program->instruction_count == 0 && program->value_count == 0);
     }
+    /* A disp32 SIB address has a longer incomplete tail than the disp8 form. */
+    const uint8_t complete_sarw_disp32[] = {
+        0x66, 0x41, 0xd1, 0xbc, 0x24, 0x78, 0x56, 0x34, 0x12
+    };
+    for (size_t length = 1; length < sizeof complete_sarw_disp32; ++length) {
+        assert(skr_x64_lift_system_block(complete_sarw_disp32, length, pc, 1,
+                                         program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
+        assert(program->instruction_count == 0 && program->value_count == 0);
+    }
+    /* The complete form must retain the full signed displacement and RMW contract. */
+    assert(skr_x64_lift_system_block(complete_sarw_disp32, sizeof complete_sarw_disp32,
+                                     pc, 1, program, &lift) == USIR_STATUS_OK);
+    assert(!lift.needs_more && lift.bytes_consumed == sizeof complete_sarw_disp32 &&
+           lift.instruction_count == 1);
+    assert(lift.memory_access.width == 2 && lift.memory_access.base_register == 4 &&
+           lift.memory_access.displacement == UINT64_C(0x12345678) &&
+           lift.memory_access.is_read_modify_write);
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
