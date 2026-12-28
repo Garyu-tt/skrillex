@@ -1044,7 +1044,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
          * fault atomically; checking only an address at memory_size misses
          * cross-boundary operand handling. */
         UsirMachine crossing_fault_machine = machine;
-        crossing_fault_machine.registers[12] -= 1;
+        crossing_fault_machine.registers[13] -= 1;
         crossing_fault_machine.memory_size = 32;
         uint8_t before_crossing_fault[sizeof ram];
         memcpy(before_crossing_fault, ram, sizeof ram);
