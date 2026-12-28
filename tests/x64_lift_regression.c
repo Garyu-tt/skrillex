@@ -841,6 +841,13 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            USIR_STATUS_UNSUPPORTED);
     assert(skr_x64_lift_system_block(fs_override, sizeof fs_override, pc, 1, program, &lift) ==
            USIR_STATUS_UNSUPPORTED);
+    /* Keep the new decoder gate narrow: register SARW and memory SHLW stay unsupported. */
+    const uint8_t register_sarw[] = {0x66, 0xd1, 0xf8};
+    const uint8_t memory_shlw[] = {0x66, 0x41, 0xd1, 0x64, 0x24, 0x1c};
+    assert(skr_x64_lift_system_block(register_sarw, sizeof register_sarw, pc, 1, program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_system_block(memory_shlw, sizeof memory_shlw, pc, 1, program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
