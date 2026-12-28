@@ -45,8 +45,9 @@ def build(rules, target):
             written |= model.writes(ins)
         for side, sequence in enumerate((code, rule["_replacement"])):
             out += [".balign 64", f"f{n}_{side}:"]
+            out += ["mov x13, x0", "mov x14, #0"]  # before x0 is given its value
             out += [f"mov x{r}, #{r * 37 + 11}" for r in range(12)]
-            out += ["mov x14, #0", "mov x13, x0", "cmp x0, #5", ".balign 64", "1:"]
+            out += [".balign 64", "1:"]
             out += body(sequence, rule["_live"], feed)
             out += ["sub x13, x13, #1", "cbnz x13, 1b", "mov x0, x14", "ret"]
     out += [".data", ".balign 8", ".globl table", "table:"]
