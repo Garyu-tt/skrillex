@@ -1133,7 +1133,7 @@ static SkrAarch64EmitStatus preflight_machine(
     /* With static registers the trampoline reserves the slots once. */
     plan->frame_size = AARCH64_STATIC_REGS ? 0 : (program->value_count * 8 + 15) & ~(size_t)15;
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
-    size_t words = 3 + plan->adjust_words;
+    size_t words = (AARCH64_STATIC_REGS ? 1 : 3) + plan->adjust_words;
 #if AARCH64_LAZY_FLAGS
     plan->lazy = lazy_block(plan);
     if (plan->lazy < 0) {
@@ -1654,15 +1654,16 @@ static void emit_machine_prologue(uint8_t *output, size_t *offset, size_t *cold,
         emit_word(output, cold, branch_word(*cold, back));
     }
 #endif
-    /* Two stores although one str xzr would do: on the Cortex-A57 the shorter
-     * block placed the loads and stores loops of memory benchmarks so that
-     * they ran 20% slower. */
+#if !AARCH64_STATIC_REGS
+    /* With static registers skr_aarch64_static_enter has done this: a block
+     * chained to leaves exception alone and every return sets exited. */
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
                                    AARCH64_MACHINE_EXCEPTION_OFFSET, 2));
+#endif
     emit_stack_adjust(output, offset, plan->frame_size, 1);
 }
 

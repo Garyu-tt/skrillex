@@ -200,6 +200,8 @@ __asm__(
 UsirStatus skr_aarch64_static_enter(UsirMachine *machine, const void *code) {
     machine->flags_stub = skr_aarch64_flags_stub;
     machine->refill_stub = skr_aarch64_refill_stub;
+    machine->exited = 0; /* translated blocks do not clear these */
+    machine->exception = 0;
     const UsirStatus status = skr_aarch64_static_enter_raw(machine, code);
     if (machine->lazy_kind) skr_aarch64_materialize_flags(machine);
     return status;
