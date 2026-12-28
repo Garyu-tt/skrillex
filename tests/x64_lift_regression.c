@@ -251,14 +251,16 @@ static void check_bit_scan_case(UsirProgram *program,
         source == destination ? input : initial_destination;
     assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
 
+    const uint64_t prior_destination =
+        source == destination ? input : initial_destination;
     uint64_t expected_destination;
     if (zero_input) {
         /* The implementation chooses the prior destination as its stable
          * value for the architecturally undefined zero-source result. */
-        expected_destination = source == destination ? input : initial_destination;
+        expected_destination = prior_destination;
     } else if (width == 16) {
         expected_destination =
-            (initial_destination & ~UINT64_C(0xffff)) | expected_index;
+            (prior_destination & ~UINT64_C(0xffff)) | expected_index;
     } else if (width == 32) {
         expected_destination = (uint32_t)expected_index;
     } else {
@@ -279,6 +281,10 @@ static void check_bit_scan(UsirProgram *program) {
     static const uint8_t bsr32[] = {0x45, 0x0f, 0xbd, 0xca}; /* BSR r9d,r10d */
     static const uint8_t bsr16[] = {0x66, 0x45, 0x0f, 0xbd, 0xca}; /* BSR r9w,r10w */
     static const uint8_t bsf_alias[] = {0x48, 0x0f, 0xbc, 0xc0}; /* BSF rax,rax */
+    static const uint8_t bsr_alias64[] = {0x48, 0x0f, 0xbd, 0xc0}; /* BSR rax,rax */
+    static const uint8_t bsf_alias32[] = {0x0f, 0xbc, 0xc0}; /* BSF eax,eax */
+    static const uint8_t bsr_alias16[] = {0x66, 0x45, 0x0f, 0xbd, 0xc9}; /* BSR r9w,r9w */
+    static const uint8_t bsf_alias16[] = {0x66, 0x45, 0x0f, 0xbc, 0xc9}; /* BSF r9w,r9w */
     const uint64_t destination = UINT64_C(0xfeedface12345678);
 
     for (unsigned bit = 0; bit < 64; ++bit) {
@@ -318,6 +324,14 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT16_C(0x8010), 15, 0, destination);
     check_bit_scan_case(program, bsf_alias, sizeof bsf_alias, 0, 0, 64,
                         UINT64_C(0x1000), 12, 0, UINT64_C(0x1000));
+    check_bit_scan_case(program, bsr_alias64, sizeof bsr_alias64, 0, 0, 64,
+                        UINT64_C(0x8000000000001000), 63, 0, 0);
+    check_bit_scan_case(program, bsf_alias32, sizeof bsf_alias32, 0, 0, 32,
+                        UINT32_C(0x80001000), 12, 0, 0);
+    check_bit_scan_case(program, bsr_alias16, sizeof bsr_alias16, 9, 9, 16,
+                        UINT16_C(0x8010), 15, 0, 0);
+    check_bit_scan_case(program, bsf_alias16, sizeof bsf_alias16, 9, 9, 16,
+                        UINT16_C(0x8010), 4, 0, 0);
 
     check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
                         0, 0, 1, destination);
