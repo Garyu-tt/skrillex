@@ -1324,6 +1324,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(zero_result_machine.flags ==
            (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(PARITY) | FLAG(ZERO)));
     assert(zero_result_machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
+    assert(zero_result_machine.next_pc == lift.fallthrough_pc);
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
