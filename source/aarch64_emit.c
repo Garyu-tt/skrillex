@@ -897,6 +897,36 @@ static uint32_t xmm_held_step(uint32_t held, const UsirInstruction *instruction)
     }
 }
 
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+/* Whether `value`, defined before instruction `use`, is a constant below `bound`. */
+static int constant_below(const UsirProgram *program, size_t use, UsirValue value,
+                          uint64_t bound) {
+    while (use--) {
+        const UsirInstruction *definition = &program->instructions[use];
+        if (definition->result == value)
+            return definition->opcode == USIR_OP_CONSTANT && definition->immediate < bound;
+    }
+    return 0;
+}
+#endif
+
+/* The count of a shift by a constant in range, or -1: it needs no check and
+ * fits in the shift instruction itself. */
+static int shift_immediate(const UsirProgram *program, size_t index) {
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+    const UsirInstruction *instruction = &program->instructions[index];
+    const UsirValue count = instruction->inputs[1];
+    if (!constant_below(program, index, count, instruction->type.bits)) return -1;
+    while (index--)
+        if (program->instructions[index].result == count)
+            return (int)program->instructions[index].immediate;
+#else
+    (void)program;
+    (void)index;
+#endif
+    return -1;
+}
+
 /* Nothing is held in most code, and only two operations start to hold. */
 static inline uint32_t xmm_held_after(uint32_t held, const UsirInstruction *instruction) {
     if (!AARCH64_STATIC_REGS ||
@@ -1009,8 +1039,8 @@ static SkrAarch64EmitStatus preflight_machine(
             if (!machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(result, index, opcode,
                                                 "stateful shift requires i8/i16/i32/i64");
-            emitted = 7 + (instruction->type.bits < 32 ?
-                           1 + (opcode == USIR_OP_ASHR) : 0);
+            emitted = (shift_immediate(program, index) < 0 ? 7 : 3) +
+                      (instruction->type.bits < 32 ? 1 + (opcode == USIR_OP_ASHR) : 0);
             plan->has_undefined_exit = 1;
             break;
         case USIR_OP_GET_FLAG:
@@ -1865,12 +1895,15 @@ static void emit_flag_value(uint8_t *output, size_t *offset, const UsirProgram *
 }
 
 static void emit_machine_shift(uint8_t *output, size_t *offset,
-                               const UsirInstruction *instruction, const MachinePlan *plan) {
+                               const UsirInstruction *instruction, const MachinePlan *plan,
+                               int immediate) {
     const unsigned bits = instruction->type.bits;
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
-    emit_spill_load(output, offset, 10, instruction->inputs[1]);
-    emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
-    emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+    if (immediate < 0) {
+        emit_spill_load(output, offset, 10, instruction->inputs[1]);
+        emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
+        emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+    }
     /* Narrow USIR spills are zero extended. ASRV needs the sign of the
      * narrow operand in bit 31. Keep the resulting spill canonical. */
     if (bits < 32 && instruction->opcode == USIR_OP_ASHR)
@@ -1879,7 +1912,17 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     uint32_t operation = base;
     if (instruction->opcode == USIR_OP_LSHR) operation |= UINT32_C(0x400); /* LSRV */
     if (instruction->opcode == USIR_OP_ASHR) operation |= UINT32_C(0x800); /* ASRV */
-    emit_word(output, offset, operation | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    if (immediate < 0) {
+        emit_word(output, offset, operation | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    } else {
+        /* LSL, LSR and ASR by an immediate are UBFM/SBFM forms. */
+        const unsigned size = bits == 64 ? 64 : 32, n = (unsigned)immediate;
+        const int left = instruction->opcode == USIR_OP_SHL;
+        uint32_t word = ubfm_word(size, 9, 9, left ? (size - n) % size : n,
+                                  left ? size - 1 - n : size - 1);
+        if (instruction->opcode == USIR_OP_ASHR) word &= ~UINT32_C(0x40000000);
+        emit_word(output, offset, word);
+    }
     if (bits < 32) emit_word(output, offset, ubfm_word(32, 9, 9, 0, bits - 1));
     emit_spill_store(output, offset, 9, instruction->result);
 }
@@ -3316,18 +3359,6 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
 
 /* A flag read fails only on an undefined flag. When every such read is of a
  * flag the block has not undefined itself, its definedness is decided at entry. */
-#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
-/* Whether `value`, defined before instruction `use`, is a constant below `bound`. */
-static int constant_below(const UsirProgram *program, size_t use, UsirValue value,
-                          uint64_t bound) {
-    while (use--) {
-        const UsirInstruction *definition = &program->instructions[use];
-        if (definition->result == value)
-            return definition->opcode == USIR_OP_CONSTANT && definition->immediate < bound;
-    }
-    return 0;
-}
-#endif
 
 /* Whether the block overwrites every arithmetic flag before it reads one that it
  * has not, and before any way out other than back to the same instructions. */
@@ -4495,7 +4526,8 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
         case USIR_OP_ASHR:
-            emit_machine_shift(output, &offset, instruction, &plan);
+            emit_machine_shift(output, &offset, instruction, &plan,
+                               shift_immediate(program, index));
             break;
         case USIR_OP_ICMP_EQ:
         case USIR_OP_ICMP_ULT:
