@@ -1288,6 +1288,21 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            top_address_machine.memory_base == top_address_before.memory_base &&
            top_address_machine.memory_size == top_address_before.memory_size);
     assert(!memcmp(top_address_ram, top_address_bytes_before, sizeof top_address_ram));
+
+    /* The final two-byte range ending exactly at UINT64_MAX remains valid. */
+    uint8_t last_valid_ram[2] = {0x01, 0x80};
+    UsirMachine last_valid_machine = {
+        .registers = {[12] = UINT64_MAX - UINT64_C(1)},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = last_valid_ram,
+        .memory_size = sizeof last_valid_ram,
+        .memory_base = UINT64_MAX - UINT64_C(1)
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &last_valid_machine) ==
+           UINT64_MAX - UINT64_C(1));
+    assert(usir_execute(program, &last_valid_machine, NULL) == USIR_STATUS_OK);
+    assert(last_valid_ram[0] == 0x00 && last_valid_ram[1] == 0xc0);
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
