@@ -327,6 +327,10 @@ typedef struct UsirMachine {
     const uint32_t *mxcsr;
     /* A 128-bit memory operand between XMM_LOAD and the operation using it. */
     uint64_t xmm_scratch[2];
+    /* SKR_X64_DIRECT_LINKS: an exit with a fixed next PC that has not been
+     * linked yet names its own branch here, and that of the same exit's path
+     * for a target that needs no flags, or zero. */
+    uint64_t link_site, link_elided;
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

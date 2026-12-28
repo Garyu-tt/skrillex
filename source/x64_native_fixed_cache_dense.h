@@ -177,6 +177,34 @@ static inline int skr_x64_packed_place(uint8_t *arena, const uint8_t *source, si
     memcpy(*code + size, guest, kept);
     return 1;
 }
+#ifdef SKR_X64_DIRECT_LINKS
+#ifdef SKR_NATIVE_CODE_BARE_METAL_TEST_SYNC
+#define SKR_X64_SYNC_CODE(code, size) \
+    SKR_NATIVE_CODE_BARE_METAL_TEST_SYNC((const uint8_t *)(const void *)(code), (size))
+#else
+#define SKR_X64_SYNC_CODE(code, size) \
+    __builtin___clear_cache((char *)(code), (char *)(code) + (size))
+#endif
+#define SKR_X64_UNLINKED UINT32_C(0x14000001) /* b .+4 */
+
+/* Every branch that leaves the block was pointed at another one. Undone before
+ * the block's words move, since the offsets are relative. */
+static inline void skr_x64_packed_unlink(uint8_t *code, size_t size)
+{
+    const int32_t words = (int32_t)(size / 4);
+    for (int32_t at = 0; at < words; ++at) {
+        uint32_t w;
+        memcpy(&w, code + at * 4, 4);
+        if ((w & UINT32_C(0xfc000000)) != UINT32_C(0x14000000)) continue;
+        const int32_t target = at + ((int32_t)(w << 6) >> 6);
+        if (target >= 0 && target < words) continue;
+        const uint32_t back = SKR_X64_UNLINKED;
+        memcpy(code + at * 4, &back, 4);
+        SKR_X64_SYNC_CODE(code + at * 4, 4);
+    }
+}
+#endif
+
 #ifdef SKR_AARCH64_STATIC_REGS
 /* Most blocks run once, and the optimiser costs more than it could save there,
  * so it runs when a block is wanted a second time, before anything can chain to
@@ -186,6 +214,9 @@ static inline int skr_x64_packed_optimize(uint8_t *code, SkrX64FixedCacheEntry *
 {
     if (entry->optimized) return 0;
     entry->optimized = 1;
+#ifdef SKR_X64_DIRECT_LINKS
+    skr_x64_packed_unlink(code, entry->code_size);
+#endif
     const size_t size = skr_aarch64_drop_moves(code, entry->code_size);
     memmove(code + size, entry->guest, entry->kept);
     entry->guest = code + size;
@@ -208,6 +239,9 @@ static inline uint8_t *skr_x64_packed_promote(uint8_t *arena, SkrX64FixedCacheEn
         *head += SKR_X64_PACKED_RING_BYTES - offset;
         offset = 0;
     }
+#ifdef SKR_X64_DIRECT_LINKS
+    skr_x64_packed_unlink(arena + source, entry->code_size);
+#endif
     memmove(arena + offset, arena + source, used);
     entry->guest = arena + offset + entry->code_size;
     entry->code_pos = *head;

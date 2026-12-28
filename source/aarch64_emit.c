@@ -446,6 +446,13 @@ _Static_assert(offsetof(UsirMachine, chain_left) == AARCH64_MACHINE_CHAIN_LEFT_O
                "UsirMachine chain offsets");
 _Static_assert(USIR_CHAIN_ENTRIES == 4096u && USIR_CHAIN_MARGIN == 64,
                "chain lookup encodings");
+#if defined(SKR_X64_DIRECT_LINKS) && defined(SKR_X64_CHAIN_LINKS) && AARCH64_STATIC_REGS
+#define AARCH64_DIRECT_LINKS 1
+/* A fixed-target exit: ldr, sub, str, cmp, b.lt, the branch, then what names it. */
+enum { AARCH64_STATIC_LINK_WORDS = 10, AARCH64_STATIC_ELIDED_WORDS = 8 };
+#else
+#define AARCH64_DIRECT_LINKS 0
+#endif
 _Static_assert(offsetof(UsirMachine, xmm) == AARCH64_MACHINE_XMM_OFFSET,
                "UsirMachine.xmm offset");
 _Static_assert(offsetof(UsirMachine, mxcsr) == AARCH64_MACHINE_MXCSR_OFFSET,
@@ -521,6 +528,27 @@ static size_t guest_exit_words(const UsirInstruction *instruction, const Machine
 static size_t elided_exit_words(size_t pc_words, const MachinePlan *plan) {
     return AARCH64_FLAG_ELIDE ? pc_words + plan->adjust_words + 15 : 0;
 }
+
+#if AARCH64_DIRECT_LINKS
+/* The instruction before `use` that makes `value`, if it is a constant. */
+static const UsirInstruction *constant_definition(const UsirProgram *program, size_t use,
+                                                  UsirValue value) {
+    while (use--) {
+        const UsirInstruction *definition = &program->instructions[use];
+        if (definition->result == value)
+            return definition->opcode == USIR_OP_CONSTANT ? definition : NULL;
+    }
+    return NULL;
+}
+
+static uint64_t constant_value(const UsirInstruction *constant) {
+    return constant->type.bits == 32 ? constant->immediate & UINT32_MAX : constant->immediate;
+}
+/* Words of a fixed-target exit, to its ret. */
+static size_t static_exit_words(uint64_t pc, int side) {
+    return AARCH64_STATIC_LINK_WORDS + constant_word_count(pc, 64) + 1 + (side ? 2 : 0) + 2 + 2;
+}
+#endif
 
 /* Unconditional flag writes wait until something can see the flags, so that one
  * ldp/stp of flags and defined_flags carries all of them. Only the operations
@@ -917,12 +945,17 @@ static SkrAarch64EmitStatus preflight_machine(
                                                 "side exit requires an i1 condition");
         {
             /* Condition and branch; the exit is a side path. */
-            const size_t exit_words =
+            size_t exit_words =
                 guest_exit_words(instruction, plan) + exit_flush +
                 ((instruction->auxiliary & 0xffffu) == SKR_X64_FIRST_SITE
                      ? 0 : AARCH64_CHAIN_LINK_WORDS +
                            (exit_flush ? elided_exit_words(
                                 constant_word_count(instruction->immediate, 64), plan) : 0));
+#if AARCH64_DIRECT_LINKS
+            if ((instruction->auxiliary & 0xffffu) != SKR_X64_FIRST_SITE)
+                exit_words = static_exit_words(instruction->immediate, 1) +
+                             (exit_flush ? exit_flush + AARCH64_STATIC_ELIDED_WORDS : 0);
+#endif
             emitted = 2 + exit_words;
             plan->cold_words += exit_words;
             break;
@@ -935,6 +968,15 @@ static SkrAarch64EmitStatus preflight_machine(
                     "stateful dispatch target type is not i32/i64");
             emitted = 6 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS +
                       (exit_flush ? exit_flush + elided_exit_words(1, plan) : 0);
+#if AARCH64_DIRECT_LINKS
+            {
+                const UsirInstruction *fixed =
+                    constant_definition(program, index, instruction->inputs[0]);
+                if (fixed)
+                    emitted = static_exit_words(constant_value(fixed), 0) +
+                              (exit_flush ? exit_flush + AARCH64_STATIC_ELIDED_WORDS : 0);
+            }
+#endif
             break;
         case USIR_OP_DISPATCH_IF:
             if (!machine_i1(
@@ -946,6 +988,19 @@ static SkrAarch64EmitStatus preflight_machine(
                     "stateful conditional dispatch types are invalid");
             emitted = 10 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS +
                       (exit_flush ? exit_flush + elided_exit_words(5, plan) : 0);
+#if AARCH64_DIRECT_LINKS
+            {
+                const UsirInstruction *taken =
+                    constant_definition(program, index, instruction->inputs[1]);
+                const UsirInstruction *other =
+                    constant_definition(program, index, instruction->inputs[2]);
+                if (taken && other)
+                    emitted = 2 + static_exit_words(constant_value(taken), 0) +
+                              static_exit_words(constant_value(other), 0) +
+                              (exit_flush ? 2 + 2 * AARCH64_STATIC_ELIDED_WORDS + 1 + exit_flush
+                                          : 0);
+            }
+#endif
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
@@ -1580,10 +1635,101 @@ static void emit_machine_elided_exit(uint8_t *output, size_t *offset, const Mach
 }
 #endif
 
+#if AARCH64_DIRECT_LINKS
+/* adr x16, the word at index `target` */
+static uint32_t adr_x16(size_t at, size_t target) {
+    const uint32_t offset = (uint32_t)((target - at) * 4) & 0x1fffffu;
+    return UINT32_C(0x10000010) | (offset & 3u) << 29 | (offset >> 2) << 5;
+}
+
+/* The exit to a fixed guest address. Unlinked, its branch is the next word; the
+ * dispatcher points it at the target block once there is one, and then nothing
+ * past it runs. side: what a side exit records, or SIZE_MAX for none. */
+static void emit_machine_static_exit(uint8_t *output, size_t *offset, unsigned retired,
+                                     uint64_t pc, size_t side, size_t elided_site) {
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10); /* sub x11 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10); /* cmp x11 */
+    emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, *offset / 4 + 6)); /* b.lt */
+    const size_t site = *offset / 4;
+    emit_word(output, offset, UINT32_C(0x14000001)); /* b .+4 */
+    emit_word(output, offset, adr_x16(*offset / 4, site));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 16, 17,
+                                   (unsigned)offsetof(UsirMachine, link_site), 3));
+    emit_word(output, offset,
+              elided_site ? adr_x16(*offset / 4, elided_site)
+                          : UINT32_C(0xd2800010)); /* movz x16,#0 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 16, 17,
+                                   (unsigned)offsetof(UsirMachine, link_elided), 3));
+    UsirInstruction constant = {0};
+    constant.result = 9;
+    constant.type = usir_type_integer(64);
+    constant.immediate = pc;
+    emit_constant(output, offset, &constant);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                   AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
+    if (side != SIZE_MAX) {
+        emit_word(output, offset, UINT32_C(0x5280000a) | (uint32_t)(side & 0xffffu) << 5);
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                       AARCH64_MACHINE_SIDE_EXIT_OFFSET, 3));
+    }
+    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
+                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
+    emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
+    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+}
+
+/* Its form for a target that overwrites the flags, ahead of writing them:
+ * unlinked, it changes nothing and falls through. Returns its branch. */
+static size_t emit_machine_static_elided(uint8_t *output, size_t *offset, unsigned retired) {
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10);
+    emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10);
+    emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, *offset / 4 + 5)); /* b.lt */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    const size_t site = *offset / 4;
+    emit_word(output, offset, UINT32_C(0x14000001));                              /* b .+4 */
+    emit_word(output, offset, UINT32_C(0x9100016b) | (retired & 0xfffu) << 10); /* add x11 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    return site;
+}
+#endif
+
 /* Leave before the instruction at guest address `immediate`. */
 static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
                                     const UsirInstruction *instruction,
                                     const MachinePlan *plan, int linkable) {
+#if AARCH64_DIRECT_LINKS
+    if (linkable && (instruction->auxiliary & 0xffffu) != SKR_X64_FIRST_SITE) {
+        const unsigned count = instruction->auxiliary & 0xfffu;
+        size_t elided = 0;
+        if (plan->waiting && plan->waiting->mask) {
+            elided = emit_machine_static_elided(output, offset, count);
+            PendingFlags written = *plan->waiting;
+            emit_flag_flush(output, offset, &written, plan->program, plan);
+        }
+        emit_machine_static_exit(output, offset, count, instruction->immediate,
+                                 instruction->auxiliary & 0xffffu, elided);
+        return;
+    }
+#endif
 #if AARCH64_FLAG_ELIDE
     if (linkable && plan->waiting && plan->waiting->mask &&
         (instruction->auxiliary & 0xffffu) != SKR_X64_FIRST_SITE) {
@@ -2300,6 +2446,22 @@ static void emit_machine_xmm_float(uint8_t *output, size_t *offset,
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
+#if AARCH64_DIRECT_LINKS
+    const UsirInstruction *fixed = constant_definition(
+        plan->program, (size_t)(instruction - plan->program->instructions),
+        instruction->inputs[0]);
+    if (fixed) {
+        const unsigned count = instruction->auxiliary & 0xfffu;
+        size_t elided = 0;
+        if (plan->waiting && plan->waiting->mask) {
+            elided = emit_machine_static_elided(output, offset, count);
+            PendingFlags written = *plan->waiting;
+            emit_flag_flush(output, offset, &written, plan->program, plan);
+        }
+        emit_machine_static_exit(output, offset, count, constant_value(fixed), SIZE_MAX, elided);
+        return;
+    }
+#endif
     if (plan->waiting && plan->waiting->mask) {
 #if AARCH64_FLAG_ELIDE
         emit_spill_load(output, offset, 9, instruction->inputs[0]);
@@ -2338,6 +2500,34 @@ static void emit_dispatch_target(uint8_t *output, size_t *offset,
 static void emit_machine_dispatch_if(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan, unsigned bits) {
+#if AARCH64_DIRECT_LINKS
+    const size_t use = (size_t)(instruction - plan->program->instructions);
+    const UsirInstruction *taken = constant_definition(plan->program, use, instruction->inputs[1]);
+    const UsirInstruction *other = constant_definition(plan->program, use, instruction->inputs[2]);
+    if (taken && other) {
+        const unsigned count = instruction->auxiliary & 0xfffu;
+        size_t elided[2] = {0, 0};
+        if (plan->waiting && plan->waiting->mask) {
+            emit_spill_load(output, offset, 9, instruction->inputs[0]);
+            /* cbz w9, the other way's elided exit */
+            emit_word(output, offset,
+                      UINT32_C(0x34000000) | (AARCH64_STATIC_ELIDED_WORDS + 2) << 5 | 9u);
+            elided[0] = emit_machine_static_elided(output, offset, count);
+            emit_word(output, offset, /* b past the other one */
+                      UINT32_C(0x14000000) | (AARCH64_STATIC_ELIDED_WORDS + 1));
+            elided[1] = emit_machine_static_elided(output, offset, count);
+            PendingFlags written = *plan->waiting;
+            emit_flag_flush(output, offset, &written, plan->program, plan);
+        }
+        emit_spill_load(output, offset, 9, instruction->inputs[0]);
+        emit_word(output, offset,
+                  UINT32_C(0x34000000) |
+                      (uint32_t)(static_exit_words(constant_value(taken), 0) + 1) << 5 | 9u);
+        emit_machine_static_exit(output, offset, count, constant_value(taken), SIZE_MAX, elided[0]);
+        emit_machine_static_exit(output, offset, count, constant_value(other), SIZE_MAX, elided[1]);
+        return;
+    }
+#endif
     if (plan->waiting && plan->waiting->mask) {
 #if AARCH64_FLAG_ELIDE
         emit_dispatch_target(output, offset, instruction, bits);
@@ -2615,6 +2805,9 @@ typedef struct PeepInsn {
     int8_t branch;          /* 0, or the width of the branch offset: 26, 19, 14 */
 } PeepInsn;
 
+/* PeepInsn.branch of adr: a byte offset in split fields; control stays. */
+enum { PEEP_ADR = 21 };
+
 static uint32_t peep_bit(unsigned reg) { return reg == 31 ? 0 : UINT32_C(1) << reg; }
 
 static PeepInsn peep_decode(uint32_t w) {
@@ -2622,7 +2815,11 @@ static PeepInsn peep_decode(uint32_t w) {
     PeepInsn i = {0, 0, 0, 0, 1, 0, 0};
 #define PEEP_READ(field, flag) (i.reads |= peep_bit(field), i.rename |= (field) == 31 ? 0 : (flag))
 #define PEEP_DEFINE() (i.writes |= peep_bit(rd), i.retarget = rd != 31)
-    if ((w & 0x1f000000u) == 0x10000000u) { /* adr, adrp */
+    if ((w & 0x9f000000u) == 0x10000000u) { /* adr: relocated like a branch */
+        i.branch = PEEP_ADR;
+        PEEP_DEFINE();
+        i.retarget = 0;
+    } else if ((w & 0x1f000000u) == 0x10000000u) { /* adrp */
         i.reads = UINT32_MAX;
         i.pinned = 1;
     } else if ((w & 0x1f800000u) == 0x11000000u || (w & 0x1f800000u) == 0x12000000u) {
@@ -2728,7 +2925,15 @@ static PeepInsn peep_decode(uint32_t w) {
     return i;
 }
 
+/* Whether control may go to the target; adr only names it. */
+static int peep_flows(int branch) { return branch && branch != 21; }
+
 static size_t peep_target(uint32_t w, int width, size_t at) {
+    if (width == 21) {
+        const uint32_t bytes = (w >> 5 & 0x7ffffu) << 2 | (w >> 29 & 3u);
+        const int32_t offset = (int32_t)(bytes << 11) >> 11;
+        return offset & 3 ? SIZE_MAX : at + (size_t)(ptrdiff_t)(offset / 4);
+    }
     const unsigned shift = width == 26 ? 0 : 5;
     const uint32_t field = w >> shift & ((UINT32_C(1) << width) - 1);
     const int32_t offset = (int32_t)(field << (32 - width)) >> (32 - width);
@@ -2803,7 +3008,7 @@ static void peep_liveness(Peep *p) {
         for (size_t at = p->words; at--;) {
             const PeepInsn *i = &p->i[at];
             uint32_t out = i->falls ? p->live[at + 1] : 0;
-            if (i->branch) out |= p->live[p->target[at]];
+            if (peep_flows(i->branch)) out |= p->live[p->target[at]];
             const uint32_t in = i->reads | (out & ~(i->reads == UINT32_MAX ? 0 : i->writes));
             /* Another pass is needed only for what a branch back reads. */
             changed |= in != p->live[at] && p->label[at] & PEEP_BACK;
@@ -2815,7 +3020,7 @@ static void peep_liveness(Peep *p) {
 /* What is live after the word, on either way out of it. */
 static uint32_t peep_after(const Peep *p, size_t at) {
     uint32_t out = p->i[at].falls ? p->live[at + 1] : 0;
-    if (p->i[at].branch) out |= p->live[p->target[at]];
+    if (peep_flows(p->i[at].branch)) out |= p->live[p->target[at]];
     return out;
 }
 
@@ -3029,7 +3234,7 @@ static void peep_propagate(Peep *p) {
                     peep_transfer(p, at, fact);
             } else
                 peep_transfer(p, at, fact);
-            if (before.branch && p->target[at] < words) {
+            if (peep_flows(before.branch) && p->target[at] < words) {
                 const unsigned to = number[p->target[at]];
                 /* Only a branch back undoes what this pass already assumed. */
                 if (peep_meet(join[to], &reached[to], fact) && p->target[at] <= at) changed = 1;
@@ -3168,7 +3373,8 @@ static int peep_load(Peep *p, const uint8_t *code, size_t words) {
             const size_t target = peep_target(w, p->i[at].branch, at);
             if (target > words) return 0;
             p->target[at] = (uint16_t)target;
-            p->label[target] |= target <= at ? PEEP_BACK | 1 : 1;
+            if (peep_flows(p->i[at].branch))
+                p->label[target] |= target <= at ? PEEP_BACK | 1 : 1;
         }
     }
     return 1;
@@ -3198,7 +3404,11 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     for (size_t at = 0; at < words; ++at) {
         uint32_t w = p->w[at];
         if (w == PEEP_NOP) continue;
-        if (p->i[at].branch) {
+        if (p->i[at].branch == PEEP_ADR) {
+            const uint32_t offset =
+                (uint32_t)((moved[p->target[at]] - moved[at]) * 4) & 0x1fffffu;
+            w = (w & 0x9f00001fu) | (offset & 3u) << 29 | (offset >> 2) << 5;
+        } else if (p->i[at].branch) {
             const unsigned shift = p->i[at].branch == 26 ? 0 : 5;
             const uint32_t mask = (UINT32_C(1) << p->i[at].branch) - 1;
             const uint32_t offset = (uint32_t)(moved[p->target[at]] - moved[at]) & mask;

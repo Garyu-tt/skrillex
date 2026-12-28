@@ -4503,7 +4503,54 @@ static size_t chain_count;
 static uint64_t chain_head;
 #define CHAIN_SPAN (1 << 16) /* instructions between visits to the dispatcher */
 
+#ifdef SKR_X64_DIRECT_LINKS
+/* A fixed-target exit branches straight to its target's code once the
+ * dispatcher has seen it leave. Those branches are undone whenever the table is
+ * emptied, under the same age rule. */
+enum { CHAIN_LINKS = 1 << 15 };
+static struct { uint32_t *site; uint32_t word; uint64_t position; } chain_linked[CHAIN_LINKS];
+static size_t chain_linked_count;
+static uint8_t *chain_ring;
+
+static void chain_unlink_all(void) {
+    if (!chain_linked_count) return;
+    const uint64_t head = *skr_x64_packed_head(chain_ring);
+    for (size_t i = 0; i < chain_linked_count; ++i) {
+        /* A block the ring has reached again holds something else by now. */
+        if (head - chain_linked[i].position >=
+                SKR_X64_PACKED_RING_BYTES - 2u * SKR_X64_PACKED_BLOCK_BYTES ||
+            *chain_linked[i].site != chain_linked[i].word)
+            continue;
+        *chain_linked[i].site = SKR_X64_UNLINKED;
+        SKR_X64_SYNC_CODE(chain_linked[i].site, 4);
+    }
+    chain_linked_count = 0;
+}
+
+/* site: an unlinked branch in the ring; entry: where it should go. */
+static void chain_link(uint8_t *ring, uint64_t address, const uint8_t *entry) {
+    uint32_t *const site = (uint32_t *)(uintptr_t)address;
+    const size_t offset = (size_t)((const uint8_t *)site - ring);
+    const uint64_t head = *skr_x64_packed_head(ring);
+    if (chain_linked_count == CHAIN_LINKS || offset >= SKR_X64_PACKED_RING_BYTES ||
+        offset > head || *site != SKR_X64_UNLINKED)
+        return;
+    const uint32_t word = UINT32_C(0x14000000) |
+                          ((uint32_t)((entry - (const uint8_t *)site) / 4) & 0x03ffffffu);
+    chain_ring = ring;
+    chain_linked[chain_linked_count].site = site;
+    chain_linked[chain_linked_count].word = word;
+    chain_linked[chain_linked_count].position = head - (head - offset) % SKR_X64_PACKED_RING_BYTES;
+    ++chain_linked_count;
+    *site = word;
+    SKR_X64_SYNC_CODE(site, 4);
+}
+#endif
+
 static void chain_clear(void) {
+#ifdef SKR_X64_DIRECT_LINKS
+    chain_unlink_all();
+#endif
     if (chain_count < sizeof chain_used / sizeof *chain_used) {
         for (size_t i = 0; i < chain_count; ++i)
             chain_table[chain_used[i]].pc = chain_table[chain_used[i]].entry = 0;
@@ -4567,6 +4614,10 @@ static __attribute__((noinline)) int run_resident_block(
     unsigned chain, int *stalled) {
     const int system = space->system != NULL;
     int taken = -1; /* What to report if the next block is not for this path. */
+#ifdef SKR_X64_DIRECT_LINKS
+    /* The unlinked branches the last block left by, waiting for its target. */
+    uint64_t from_site = 0, from_elided = 0;
+#endif
     for (;;) {
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     const uint64_t head = *skr_x64_packed_head(scratch);
@@ -4589,9 +4640,15 @@ static __attribute__((noinline)) int run_resident_block(
 #if defined(SKR_X64_CHAIN_LINKS) && SKR_X64_CHAIN_BLOCKS > 1
         !chain_wants(size ? slots + first + way : NULL, pc) &&
 #endif
+#ifdef SKR_X64_DIRECT_LINKS
+        !(from_site && size) && /* run it, so that the branch here can be linked */
+#endif
         run_direct_transfer(space, result, pc)) {
         *stalled = 0;
         taken = SKR_X64_RUN_OK;
+#ifdef SKR_X64_DIRECT_LINKS
+        from_site = 0; /* it led to pc, not to where this goes on */
+#endif
         goto advance;
     }
 #endif
@@ -4645,6 +4702,10 @@ static __attribute__((noinline)) int run_resident_block(
         armed = chain_arm(next, *skr_x64_packed_head(scratch),
                           instruction_budget - result->instructions);
 #endif
+#ifdef SKR_X64_DIRECT_LINKS
+        from_site = 0; /* the block that moved may be the one they are in */
+        next->link_site = next->link_elided = 0;
+#endif
         result->native_status = skr_native_code_execute_machine(slot, be->code_size,
                                                                 next, &execution);
         be->published_pe = pe;
@@ -4672,6 +4733,16 @@ static __attribute__((noinline)) int run_resident_block(
             chain_table[link].pc = pc;
             chain_table[link].entry = entry;
         }
+#endif
+#ifdef SKR_X64_DIRECT_LINKS
+        if (rewritten) from_site = 0; /* its own branches have moved */
+        if (from_site && be->cannot_fail && !be->needs_defined &&
+            head_now - be->code_pos <= SKR_X64_PACKED_RING_BYTES / 4 * 3 &&
+            chain_immutable(space, pc, size))
+            chain_link(scratch, be->overwrites_flags && from_elided ? from_elided : from_site,
+                       slot + 4);
+        from_site = 0;
+        next->link_site = next->link_elided = 0;
 #endif
 #if SKR_X64_CHAIN_BLOCKS > 1 && defined(SKR_NATIVE_CODE_BARE_METAL_TEST) && \
     defined(__aarch64__)
@@ -4716,6 +4787,10 @@ static __attribute__((noinline)) int run_resident_block(
     /* Every exit taken, this block's and any it went on to, has counted. */
     const size_t chained = (size_t)(armed - next->chain_left);
     next->chain_left = 0; /* no other path may follow links */
+#endif
+#ifdef SKR_X64_DIRECT_LINKS
+    from_site = next->link_site;
+    from_elided = next->link_elided;
 #endif
     result->ir_status = execution.machine_status;
     const int failed = result->native_status != SKR_NATIVE_CODE_OK ||
