@@ -1700,6 +1700,39 @@ static int is_string_opcode(SkrX64SystemOpcode opcode) {
            opcode == SKR_X64_SYSTEM_LOAD_STRING || opcode == SKR_X64_SYSTEM_XLAT;
 }
 
+#if SKR_X64_TLB_ENTRIES
+/* Every table a TLB entry was built from is marked, and no write entry stays on
+ * a marked page. So with all of a string chunk's translations in the TLB, its
+ * destination cannot be one of the tables behind them and no walk is needed. */
+static size_t tlb_slot_of(const AddressSpace *space, SkrX64MmuAccess access,
+                          uint64_t linear) {
+    const uint64_t tag = (linear & ~UINT64_C(0xfff)) | (space->cpl == 3 ? 2u : 0u) | 1u;
+    const size_t slot = (size_t)(linear >> 12) & (SKR_X64_TLB_ENTRIES - 1u);
+    return space->tlb->entry[access][slot].tag == tag ? slot : SKR_X64_TLB_ENTRIES;
+}
+
+static int string_tables_apart(const AddressSpace *space, uint64_t destination,
+                               uint64_t pc, const uint64_t *source) {
+    const SkrX64Tlb *tlb = space->tlb;
+    if (!tlb || tlb->dirty) return 0;
+    const size_t slot = tlb_slot_of(space, SKR_X64_MMU_WRITE, destination);
+    if (slot == SKR_X64_TLB_ENTRIES ||
+        tlb_is_table(tlb, tlb->entry[SKR_X64_MMU_WRITE][slot].physical >> 12))
+        return 0;
+    if (source && tlb_slot_of(space, SKR_X64_MMU_READ, *source) == SKR_X64_TLB_ENTRIES)
+        return 0;
+    if (tlb_slot_of(space, SKR_X64_MMU_EXECUTE, pc) != SKR_X64_TLB_ENTRIES) return 1;
+    /* The fetch above only probed: enter it for the chunks that follow. */
+    uint64_t physical;
+    AccessFault fault = {0};
+    SkrX64MmuAdUpdates updates = {0};
+    return physical_span(space, pc, 1, SKR_X64_MMU_EXECUTE, &physical, &fault, &updates) &&
+           !updates.count && tlb_slot_of(space, SKR_X64_MMU_EXECUTE, pc) != SKR_X64_TLB_ENTRIES &&
+           !tlb->dirty &&
+           tlb_slot_of(space, SKR_X64_MMU_WRITE, destination) != SKR_X64_TLB_ENTRIES;
+}
+#endif
+
 /* One chunk is at most one string quantum and is atomic here: interrupts and
  * device routing are polled between chunks, as they are between iterations on
  * real fast-string hardware. Each operand stays inside one base page; no pointer survives the next outer loop. MOVS also
@@ -1777,6 +1810,9 @@ static size_t execute_string_page(const AddressSpace *space,
     const uintptr_t a = (uintptr_t)target, b = (uintptr_t)code;
     if (a <= b ? b - a < bytes : a - b < instruction->length) return 0;
     if (space->paging &&
+#if SKR_X64_TLB_ENTRIES
+        !string_tables_apart(space, low, pc, copy ? &source_low : NULL) &&
+#endif
         (!skr_x64_mmu_tables_disjoint(space->machine, space->paging, low,
                                       SKR_X64_MMU_WRITE, space->cpl, target, bytes) ||
          !skr_x64_mmu_tables_disjoint(space->machine, space->paging, pc,
