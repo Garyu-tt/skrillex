@@ -1162,6 +1162,9 @@ static UsirValue emit_integer_alu(UsirProgram *program, unsigned width,
                                  UsirOpcode operation, IntegerFlags flags,
                                  UsirValue left, UsirValue right);
 
+static int set_common_flags(UsirProgram *program, unsigned width, UsirValue value,
+                            UsirValue condition);
+
 static int lift_conditional_move(UsirProgram *program, const DecodedInstruction *instruction,
                                  UsirValue source);
 
