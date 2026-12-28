@@ -338,6 +338,15 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT64_C(0xdeadbeef98760000), 0, 1, 0);
     check_bit_scan_case(program, bsr_alias16, sizeof bsr_alias16, 9, 9, 16,
                         UINT64_C(0xcafebabe76540000), 0, 1, 0);
+    /* A 32-bit self-alias write must clear the upper half of the 64-bit GPR. */
+    check_bit_scan_case(program, bsf_alias32, sizeof bsf_alias32, 0, 0, 32,
+                        UINT64_C(0xfeedface80001000), 12, 0, 0);
+    check_bit_scan_case(program, bsr_alias32, sizeof bsr_alias32, 0, 0, 32,
+                        UINT64_C(0xcafebabe80000010), 31, 0, 0);
+    check_bit_scan_case(program, bsf_alias32, sizeof bsf_alias32, 0, 0, 32,
+                        UINT64_C(0xdeadbeef00000000), 0, 1, 0);
+    check_bit_scan_case(program, bsr_alias32, sizeof bsr_alias32, 0, 0, 32,
+                        UINT64_C(0x1234567800000000), 0, 1, 0);
 
     check_bit_scan_case(program, bsf64, sizeof bsf64, 1, 0, 64,
                         0, 0, 1, destination);
