@@ -4693,6 +4693,19 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             (result->instruction_count || (guest_loads == 2 && instruction_limit > 1))) {
             const SkrX64SystemInstruction transfer = skr_x64_decode_system(
                 code + position, code_size - position, guest_pc + (uint64_t)position);
+#ifdef SKR_X64_SYSCALL_EXIT
+            /* SYSCALL ends the block without retiring in it. Its bytes are
+             * part of the block, so a changed instruction drops the block. */
+            if (transfer.opcode == SKR_X64_SYSTEM_SYSCALL && transfer.length &&
+                profile == X64_SYSTEM && result->instruction_count) {
+                transfer_kind = USIR_DISPATCH_SYSCALL;
+                result->branch_pc = guest_pc + (uint64_t)position;
+                result->fallthrough_pc = result->branch_pc;
+                position += transfer.length;
+                result->end = SKR_X64_LIFT_SYSCALL;
+                break;
+            }
+#endif
             if ((transfer.opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY ||
                  transfer.opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY) &&
                 transfer.address.segment == SKR_X64_ADDRESS_FLAT) {

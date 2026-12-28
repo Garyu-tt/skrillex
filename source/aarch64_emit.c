@@ -1174,6 +1174,11 @@ static SkrAarch64EmitStatus preflight_machine(
 #endif
             }
 #endif
+#ifdef SKR_X64_SYSCALL_EXIT
+            if (instruction->auxiliary & USIR_DISPATCH_SYSCALL)
+                emitted = exit_flush + 7 + AARCH64_RET_EXTRA + plan->adjust_words +
+                          AARCH64_CHAIN_COUNT_WORDS;
+#endif
             break;
         case USIR_OP_DISPATCH_IF:
             if (!machine_i1(
@@ -1976,6 +1981,15 @@ static size_t emit_machine_static_elided(uint8_t *output, size_t *offset, unsign
 }
 #endif
 
+#if AARCH64_RETURN_CACHE || defined(SKR_X64_SYSCALL_EXIT)
+static void emit_machine_field(uint8_t *output, size_t *offset, int load, unsigned target,
+                               size_t field) {
+    emit_word(output, offset,
+              memory_unsigned_word(load ? UINT32_C(0xf9400000) : UINT32_C(0xf9000000), target, 17,
+                                   (unsigned)field, 3));
+}
+#endif
+
 #if AARCH64_RETURN_CACHE
 static uint32_t constant_to_word(uint8_t *output, size_t *offset, unsigned target,
                                  uint64_t value) {
@@ -1985,13 +1999,6 @@ static uint32_t constant_to_word(uint8_t *output, size_t *offset, unsigned targe
     constant.immediate = value;
     emit_constant(output, offset, &constant);
     return 0;
-}
-
-static void emit_machine_field(uint8_t *output, size_t *offset, int load, unsigned target,
-                               size_t field) {
-    emit_word(output, offset,
-              memory_unsigned_word(load ? UINT32_C(0xf9400000) : UINT32_C(0xf9000000), target, 17,
-                                   (unsigned)field, 3));
 }
 
 /* Remember a call: when a return reaches guest address `back` it goes to the
@@ -2819,6 +2826,25 @@ static void emit_machine_xmm_float(uint8_t *output, size_t *offset,
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
+#ifdef SKR_X64_SYSCALL_EXIT
+    if (instruction->auxiliary & USIR_DISPATCH_SYSCALL) {
+        if (plan->waiting && plan->waiting->mask) {
+            PendingFlags written = *plan->waiting;
+            emit_flag_flush(output, offset, &written, plan->program, plan);
+        }
+        emit_spill_load(output, offset, 9, instruction->inputs[0]);
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                       AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
+        emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
+                                       AARCH64_MACHINE_EXITED_OFFSET, 2));
+        emit_machine_field(output, offset, 0, 10, offsetof(UsirMachine, system_exit));
+        emit_machine_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 0u);
+        return;
+    }
+#endif
 #if AARCH64_DIRECT_LINKS
     const UsirInstruction *fixed = constant_definition(
         plan->program, (size_t)(instruction - plan->program->instructions),

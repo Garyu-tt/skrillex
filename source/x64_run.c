@@ -2202,6 +2202,31 @@ static SkrX64RunStatus deliver_simd_fault(const AddressSpace *space, SystemCpu *
 }
 #endif
 
+/* SYSCALL from a user process whose system calls the host serves. */
+static inline SkrX64RunStatus hosted_system_call(const AddressSpace *space, SystemCpu *cpu,
+                                                 SkrX64RunResult *result, uint64_t next) {
+    const uint64_t rflags = export_rflags(&result->machine, cpu);
+    result->machine.registers[1] = next;
+    result->machine.registers[11] = rflags & ~SKR_X64_INTERRUPT_RFLAGS_RF;
+    cpu->resume_flag = (rflags & SKR_X64_INTERRUPT_RFLAGS_RF) != 0;
+    cpu->shadow = 0;
+    result->machine.next_pc = next;
+    result->machine.exited = 1;
+    result->machine.exception = 0;
+    result->guest_pc = next;
+    result->ir_status = USIR_STATUS_OK;
+    ++result->syscall_entries;
+    ++result->instructions;
+    if (space->system->host_system_call &&
+        space->system->host_system_call(space->system->host_context, result->machine.registers))
+        return SKR_X64_RUN_OK;
+    return SKR_X64_RUN_SYSTEM_CALL;
+}
+
+static int hosted_system_calls(const AddressSpace *space, const SystemCpu *cpu) {
+    return space->system && space->system->host_syscalls && space->cpl == 3 && cpu->syscall.sce;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -2511,22 +2536,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         return SKR_X64_RUN_OK;
     }
 #endif
-    if (opcode == SKR_X64_SYSTEM_SYSCALL && space->system && space->system->host_syscalls &&
-        space->cpl == 3 && cpu->syscall.sce) {
-        result->machine.registers[1] = arch.rip + instruction->length;
-        result->machine.registers[11] = arch.rflags & ~SKR_X64_INTERRUPT_RFLAGS_RF;
-        arch.rip += instruction->length;
-        publish_interrupt_state(&arch, result, cpu);
-        cpu->shadow = 0;
-        result->ir_status = USIR_STATUS_OK;
-        ++result->syscall_entries;
-        ++result->instructions;
-        if (space->system->host_system_call &&
-            space->system->host_system_call(space->system->host_context,
-                                            result->machine.registers))
-            return SKR_X64_RUN_OK;
-        return SKR_X64_RUN_SYSTEM_CALL;
-    }
+    if (opcode == SKR_X64_SYSTEM_SYSCALL && hosted_system_calls(space, cpu))
+        return hosted_system_call(space, cpu, result, arch.rip + instruction->length);
     if (opcode == SKR_X64_SYSTEM_SYSCALL) {
         uint64_t *registers = result->machine.registers;
         result->syscall_status = skr_x64_syscall_enter(
@@ -4635,6 +4646,7 @@ static int chain_immutable(const AddressSpace *space, uint64_t linear, size_t si
 }
 #endif
 
+#define SKR_X64_RESIDENT_SYSCALL (-2) /* left in front of a SYSCALL */
 static __attribute__((noinline)) int run_resident_block(
     const AddressSpace *space, SkrX64RunResult *result, SkrX64FixedCacheEntry *slots,
     uint8_t *victim, uint8_t *scratch, uint64_t pc, size_t available, size_t limit,
@@ -4851,6 +4863,12 @@ static __attribute__((noinline)) int run_resident_block(
     result->guest_pc = next->next_pc;
     taken = SKR_X64_RUN_OK;
     if (!retired) return taken;
+#ifdef SKR_X64_SYSCALL_EXIT
+    if (next->system_exit) {
+        next->system_exit = 0;
+        return SKR_X64_RESIDENT_SYSCALL;
+    }
+#endif
 #if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
 advance:
 #endif
@@ -5158,6 +5176,20 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                                  code_start, code_size, instruction_budget,
                                                  cpu.shadow ? 1 : SKR_X64_CHAIN_BLOCKS,
                                                  &stalled);
+#ifdef SKR_X64_SYSCALL_EXIT
+            if (taken == SKR_X64_RESIDENT_SYSCALL) {
+                cpu.shadow = 0;
+                cpu.resume_flag = 0;
+                /* Otherwise pc stays on the SYSCALL for the interpreter. */
+                if (result->instructions < instruction_budget &&
+                    hosted_system_calls(space, &cpu)) {
+                    float_flags_sync(&cpu);
+                    status = hosted_system_call(space, &cpu, result, result->guest_pc + 2);
+                    if (status != SKR_X64_RUN_OK) goto finish;
+                }
+                continue;
+            }
+#endif
             if (taken >= 0) {
                 if (taken != SKR_X64_RUN_OK) {
                     status = (SkrX64RunStatus)taken;
@@ -5911,6 +5943,17 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
         cpu.shadow = 0;
         cpu.resume_flag = 0;
+#ifdef SKR_X64_SYSCALL_EXIT
+        if (result->machine.system_exit) {
+            result->machine.system_exit = 0;
+            if (result->instructions < instruction_budget && hosted_system_calls(space, &cpu)) {
+                float_flags_sync(&cpu);
+                status = hosted_system_call(space, &cpu, result, result->guest_pc + 2);
+                if (status != SKR_X64_RUN_OK) goto finish;
+            }
+            continue;
+        }
+#endif
         if (lift.end == SKR_X64_LIFT_RETURN) goto finish;
         if (result->instructions == instruction_budget) break;
         if (lift.end == SKR_X64_LIFT_UNSUPPORTED) {

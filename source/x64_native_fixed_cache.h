@@ -149,6 +149,7 @@ static inline size_t skr_x64_fixed_cache_prefix_size(
     case SKR_X64_LIFT_RETURN:
     case SKR_X64_LIFT_MEMORY_INSTRUCTION:
     case SKR_X64_LIFT_INSTRUCTION_LIMIT:
+    case SKR_X64_LIFT_SYSCALL: /* the SYSCALL's bytes are among those consumed */
         return entry->lift.bytes_consumed;
 #if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
     /* A block that stops before an instruction the lifter does not take is

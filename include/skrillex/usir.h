@@ -346,12 +346,15 @@ typedef struct UsirMachine {
      * return address, which exits reload because calls between blocks use x30. */
     uint64_t ret_sp;
     uint64_t host_return;
+    uint64_t system_exit; /* 1 after an exit in front of a SYSCALL */
 } UsirMachine;
 
 /* auxiliary of USIR_OP_DISPATCH, above the retired count. A call carries the
  * guest return address in immediate. */
 #define USIR_DISPATCH_CALL (UINT32_C(1) << 16)
 #define USIR_DISPATCH_RETURN (UINT32_C(1) << 17)
+/* The block ends in front of a SYSCALL: leave with system_exit set. */
+#define USIR_DISPATCH_SYSCALL (UINT32_C(1) << 18)
 
 enum { USIR_LAZY_ADD = 1, USIR_LAZY_SUB, USIR_LAZY_LOGIC };
 
