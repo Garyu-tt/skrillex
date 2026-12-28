@@ -1306,6 +1306,24 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(last_valid_machine.flags ==
            (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) | FLAG(PARITY)));
     assert(last_valid_machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
+
+    /* A zero result sets ZF while preserving the final valid address range. */
+    uint8_t zero_result_ram[2] = {0x01, 0x00};
+    UsirMachine zero_result_machine = {
+        .registers = {[12] = UINT64_MAX - UINT64_C(1)},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = zero_result_ram,
+        .memory_size = sizeof zero_result_ram,
+        .memory_base = UINT64_MAX - UINT64_C(1)
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &zero_result_machine) ==
+           UINT64_MAX - UINT64_C(1));
+    assert(usir_execute(program, &zero_result_machine, NULL) == USIR_STATUS_OK);
+    assert(zero_result_ram[0] == 0x00 && zero_result_ram[1] == 0x00);
+    assert(zero_result_machine.flags ==
+           (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(PARITY) | FLAG(ZERO)));
+    assert(zero_result_machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
