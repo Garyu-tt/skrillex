@@ -51,13 +51,68 @@ _Static_assert(SKR_AARCH64_MACHINE_MAX_SSA_VALUES * 8u <= 0x8000u, "static frame
     " " op " x23,x24,[x17,#32]\n"   " " op " x25,x26,[x17,#48]\n" \
     " " op " x27,x28,[x17,#64]\n"   " " op " x29,x18,[x17,#80]\n" \
     " " op " x1,x2,[x17,#96]\n"     " " op " x7,x8,[x17,#112]\n"
+/* Works out the flags translated code left as operands (usir.h, lazy_kind). */
+__attribute__((used, visibility("hidden"), target("general-regs-only")))
+void skr_aarch64_materialize_flags(UsirMachine *machine) {
+    const unsigned operation = (unsigned)(machine->lazy_kind >> 8);
+    const unsigned width = (unsigned)(machine->lazy_kind & 255u);
+    const uint64_t mask = width == 64 ? UINT64_MAX : (UINT64_C(1) << width) - 1u;
+    const uint64_t a = machine->lazy_a & mask, b = machine->lazy_b & mask;
+    const uint64_t result = (operation == USIR_LAZY_ADD ? a + b
+                             : operation == USIR_LAZY_SUB ? a - b : a) & mask;
+    const uint64_t sign = width - 1u;
+    uint64_t flags = (uint64_t)!__builtin_parity((unsigned)(result & 255u)) << USIR_FLAG_PARITY |
+                     (uint64_t)!result << USIR_FLAG_ZERO |
+                     (result >> sign & 1u) << USIR_FLAG_SIGN;
+    uint64_t written = UINT64_C(1) << USIR_FLAG_CARRY | UINT64_C(1) << USIR_FLAG_PARITY |
+                       UINT64_C(1) << USIR_FLAG_ZERO | UINT64_C(1) << USIR_FLAG_SIGN |
+                       UINT64_C(1) << USIR_FLAG_OVERFLOW;
+    if (operation != USIR_LAZY_LOGIC) {
+        const uint64_t carry = operation == USIR_LAZY_ADD ? result < a : a < b;
+        const uint64_t overflow = operation == USIR_LAZY_ADD ? ~(a ^ b) & (a ^ result)
+                                                            : (a ^ b) & (a ^ result);
+        flags |= carry << USIR_FLAG_CARRY | (overflow >> sign & 1u) << USIR_FLAG_OVERFLOW |
+                 ((a ^ b ^ result) >> 4 & 1u) << USIR_FLAG_AUXILIARY;
+        written |= UINT64_C(1) << USIR_FLAG_AUXILIARY;
+    }
+    machine->flags = (machine->flags & ~written) | flags;
+    machine->defined_flags |= written;
+    machine->lazy_kind = 0;
+}
+
+/* What a block calls on entry when it reads the flags: x17 is the machine, and
+ * every register a guest register may live in survives. */
+__attribute__((visibility("hidden"))) void skr_aarch64_flags_stub(void);
+__asm__(
+    ".pushsection .text.skr_aarch64_flags_stub,\"ax\",%progbits\n"
+    ".balign 16\n"
+    ".global skr_aarch64_flags_stub\n"
+    ".hidden skr_aarch64_flags_stub\n"
+    ".type skr_aarch64_flags_stub,%function\n"
+    "skr_aarch64_flags_stub:\n"
+    " stp x29,x30,[sp,#-64]!\n"
+    " stp x1,x2,[sp,#16]\n"
+    " stp x7,x8,[sp,#32]\n"
+    " stp x17,x18,[sp,#48]\n"
+    " mov x0,x17\n"
+    " bl skr_aarch64_materialize_flags\n"
+    " ldp x1,x2,[sp,#16]\n"
+    " ldp x7,x8,[sp,#32]\n"
+    " ldp x17,x18,[sp,#48]\n"
+    " ldp x29,x30,[sp],#64\n"
+    " ret\n"
+    ".size skr_aarch64_flags_stub,.-skr_aarch64_flags_stub\n"
+    ".popsection\n");
+
+__attribute__((visibility("hidden")))
+UsirStatus skr_aarch64_static_enter_raw(UsirMachine *machine, const void *code);
 __asm__(
     ".pushsection .text.skr_aarch64_static_enter,\"ax\",%progbits\n"
     ".balign 16\n"
-    ".global skr_aarch64_static_enter\n"
-    ".hidden skr_aarch64_static_enter\n"
-    ".type skr_aarch64_static_enter,%function\n"
-    "skr_aarch64_static_enter:\n"
+    ".global skr_aarch64_static_enter_raw\n"
+    ".hidden skr_aarch64_static_enter_raw\n"
+    ".type skr_aarch64_static_enter_raw,%function\n"
+    "skr_aarch64_static_enter_raw:\n"
     " stp x29,x30,[sp,#-112]!\n"
     " stp x19,x20,[sp,#16]\n"
     " stp x21,x22,[sp,#32]\n"
@@ -80,8 +135,15 @@ __asm__(
     " ldp x27,x28,[sp,#80]\n"
     " ldp x29,x30,[sp],#112\n"
     " ret\n"
-    ".size skr_aarch64_static_enter,.-skr_aarch64_static_enter\n"
+    ".size skr_aarch64_static_enter_raw,.-skr_aarch64_static_enter_raw\n"
     ".popsection\n");
+
+UsirStatus skr_aarch64_static_enter(UsirMachine *machine, const void *code) {
+    machine->flags_stub = skr_aarch64_flags_stub;
+    const UsirStatus status = skr_aarch64_static_enter_raw(machine, code);
+    if (machine->lazy_kind) skr_aarch64_materialize_flags(machine);
+    return status;
+}
 #endif
 
 struct SkrNativeCode {

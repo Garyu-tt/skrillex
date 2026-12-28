@@ -421,6 +421,9 @@ typedef struct MachinePlan {
     /* While emitting: the flags not yet written, for the exits to write. */
     const struct PendingFlags *waiting;
     const UsirProgram *program;
+    /* 1: flag flushes store the operands; -1: the block reads or partly writes
+     * the flags and has them made current on entry; 0: neither. */
+    int lazy;
     /* A value read only by one unconditional SET_FLAG is computed inside the
      * flag flush, without a trip through its stack slot. Per value: index of
      * the defining instruction + 1 (0: not deferred) and its size there. */
@@ -594,10 +597,128 @@ static int flags_wait_for_exit(unsigned opcode) {
     }
 }
 
+#if defined(SKR_X64_LAZY_FLAGS) && AARCH64_STATIC_REGS
+#define AARCH64_LAZY_FLAGS 1
+#else
+#define AARCH64_LAZY_FLAGS 0
+#endif
+
+#if AARCH64_LAZY_FLAGS
+enum { LAZY_ENTRY_WORDS = 6 };
+
+static const UsirInstruction *lazy_def(const UsirProgram *program, UsirValue value) {
+    for (size_t index = 0; index < program->instruction_count; ++index)
+        if (program->instructions[index].result == value)
+            return &program->instructions[index];
+    return NULL;
+}
+
+static int lazy_zero(const UsirProgram *program, UsirValue value) {
+    const UsirInstruction *definition = lazy_def(program, value);
+    return definition && definition->opcode == USIR_OP_CONSTANT && !definition->immediate;
+}
+
+static int lazy_inputs(const UsirInstruction *definition, unsigned opcode,
+                       UsirValue first, UsirValue second) {
+    return definition && definition->opcode == opcode && definition->input_count >= 2 &&
+           definition->inputs[0] == first && definition->inputs[1] == second;
+}
+
+/* The one operation whose flags the pending set is, or zero. a and b receive
+ * its operands (a alone, the result, for a logic operation). */
+static unsigned lazy_pattern(const UsirProgram *program, const PendingFlags *pending,
+                             UsirValue *a, UsirValue *b) {
+    enum { LOGIC_MASK = 63 & ~(1 << USIR_FLAG_AUXILIARY) };
+    if (pending->mask != 63 && pending->mask != LOGIC_MASK) return 0;
+    const UsirInstruction *pf = lazy_def(program, pending->value[USIR_FLAG_PARITY]);
+    if (!pf || pf->opcode != USIR_OP_PARITY8) return 0;
+    const UsirValue value = pf->inputs[0];
+    const UsirInstruction *result = lazy_def(program, value);
+    const UsirInstruction *zf = lazy_def(program, pending->value[USIR_FLAG_ZERO]);
+    const UsirInstruction *sf = lazy_def(program, pending->value[USIR_FLAG_SIGN]);
+    if (!result || !zf || zf->opcode != USIR_OP_ICMP_EQ || zf->inputs[0] != value ||
+        !lazy_zero(program, zf->inputs[1]) || !sf || sf->opcode != USIR_OP_EXTRACT_BIT ||
+        sf->inputs[0] != value)
+        return 0;
+    const unsigned width = result->type.bits;
+    if ((width != 8 && width != 16 && width != 32 && width != 64) ||
+        sf->immediate != width - 1)
+        return 0;
+    if (pending->mask == LOGIC_MASK) {
+        if (!lazy_zero(program, pending->value[USIR_FLAG_CARRY]) ||
+            !lazy_zero(program, pending->value[USIR_FLAG_OVERFLOW]))
+            return 0;
+        *a = *b = value;
+        return USIR_LAZY_LOGIC << 8 | width;
+    }
+    const UsirInstruction *cf = lazy_def(program, pending->value[USIR_FLAG_CARRY]);
+    const UsirInstruction *of = lazy_def(program, pending->value[USIR_FLAG_OVERFLOW]);
+    const UsirInstruction *af = lazy_def(program, pending->value[USIR_FLAG_AUXILIARY]);
+    if (!cf || !of || !af || af->opcode != USIR_OP_AUX_CARRY || of->input_count != 3)
+        return 0;
+    const UsirValue left = of->inputs[0], right = of->inputs[1];
+    if (of->inputs[2] != value || !lazy_inputs(af, USIR_OP_AUX_CARRY, left, right) ||
+        af->inputs[2] != value)
+        return 0;
+    *a = left;
+    *b = right;
+    if (of->opcode == USIR_OP_OVERFLOW_ADD)
+        return lazy_inputs(result, USIR_OP_IADD, left, right) &&
+                       lazy_inputs(cf, USIR_OP_CARRY_ADD, left, right) && cf->inputs[2] == value
+                   ? USIR_LAZY_ADD << 8 | width : 0;
+    if (of->opcode == USIR_OP_OVERFLOW_SUB)
+        return lazy_inputs(result, USIR_OP_ISUB, left, right) &&
+                       lazy_inputs(cf, USIR_OP_ICMP_ULT, left, right)
+                   ? USIR_LAZY_SUB << 8 | width : 0;
+    return 0;
+}
+
+/* Whether every place the block writes the flags can store operands instead.
+ * Mirrors the points at which pending flags are flushed. */
+static int lazy_block(const UsirProgram *program) {
+    PendingFlags pending = {0, {0}};
+    int touched = 0, whole = 1;
+    UsirValue a, b;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const UsirInstruction *instruction = &program->instructions[index];
+        const unsigned opcode = instruction->opcode;
+        if (opcode == USIR_OP_SET_FLAG) {
+            pending.mask |= 1u << instruction->auxiliary;
+            pending.value[instruction->auxiliary] = instruction->inputs[0];
+            touched = 1;
+            continue;
+        }
+        if (opcode == USIR_OP_GET_FLAG || opcode == USIR_OP_SET_FLAG_IF ||
+            opcode == USIR_OP_UNDEFINE_FLAG_IF)
+            touched = 1, whole = 0;
+        /* A logic operation leaves AF undefined; materializing does not. */
+        if (opcode == USIR_OP_UNDEFINE_FLAG) {
+            touched = 1;
+            if (instruction->auxiliary != USIR_FLAG_AUXILIARY) whole = 0;
+        }
+        const int waits = flags_wait_for_exit(opcode);
+        if (!waits && !keeps_flags_pending(opcode)) {
+            if (pending.mask && !lazy_pattern(program, &pending, &a, &b)) whole = 0;
+            pending.mask = 0;
+        }
+        if (waits && pending.mask && !lazy_pattern(program, &pending, &a, &b)) whole = 0;
+        if (opcode == USIR_OP_DISPATCH || opcode == USIR_OP_DISPATCH_IF) pending.mask = 0;
+    }
+    if (pending.mask && !lazy_pattern(program, &pending, &a, &b)) whole = 0;
+    return !touched ? 0 : whole ? 1 : -1;
+}
+#endif
+
 /* One orr per run of adjacent flags: any run is a valid logical immediate. */
 static size_t flag_flush_words(const PendingFlags *pending, const MachinePlan *plan) {
     const unsigned mask = pending->mask;
     if (!mask) return 0;
+#if AARCH64_LAZY_FLAGS
+    if (plan->lazy > 0) {
+        UsirValue a, b;
+        return lazy_pattern(plan->program, pending, &a, &b) >> 8 == USIR_LAZY_LOGIC ? 4 : 6;
+    }
+#endif
     size_t words = 2;
     for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag) {
         if (!(mask >> flag & 1u)) continue;
@@ -664,10 +785,15 @@ static SkrAarch64EmitStatus preflight_machine(
 
     memset(plan, 0, offsetof(MachinePlan, late_def));
     plan_late_flag_values(program, plan);
+    plan->program = program;
     /* With static registers the trampoline reserves the slots once. */
     plan->frame_size = AARCH64_STATIC_REGS ? 0 : (program->value_count * 8 + 15) & ~(size_t)15;
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
     size_t words = 3 + plan->adjust_words;
+#if AARCH64_LAZY_FLAGS
+    plan->lazy = lazy_block(program);
+    if (plan->lazy < 0) words += LAZY_ENTRY_WORDS;
+#endif
     PendingFlags pending = {0, {0}}; /* mirrors the emission loop */
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
@@ -1087,6 +1213,25 @@ static void emit_machine_prologue(uint8_t *output, size_t *offset,
                                   const MachinePlan *plan) {
     /* mov x17,x0 */
     emit_word(output, offset, UINT32_C(0xaa0003f1));
+#if AARCH64_LAZY_FLAGS
+    if (plan->lazy < 0) {
+        /* ldr x9,[lazy_kind]; cbz x9,+5 */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                                       (unsigned)offsetof(UsirMachine, lazy_kind), 3));
+        emit_word(output, offset, UINT32_C(0xb4000000) | 5u << 5 | 9u);
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 30, 17,
+                                       (unsigned)offsetof(UsirMachine, lazy_lr), 3));
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
+                                       (unsigned)offsetof(UsirMachine, flags_stub), 3));
+        emit_word(output, offset, UINT32_C(0xd63f0200)); /* blr x16 */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 30, 17,
+                                       (unsigned)offsetof(UsirMachine, lazy_lr), 3));
+    }
+#endif
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
@@ -1251,6 +1396,28 @@ static void emit_flag_flush(uint8_t *output, size_t *offset, PendingFlags *pendi
                             const UsirProgram *program, const MachinePlan *plan) {
     const unsigned mask = pending->mask;
     if (!mask) return;
+#if AARCH64_LAZY_FLAGS
+    if (plan->lazy > 0) {
+        UsirValue a = 0, b = 0;
+        const unsigned kind = lazy_pattern(program, pending, &a, &b);
+        emit_spill_load(output, offset, 9, a);
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                       (unsigned)offsetof(UsirMachine, lazy_a), 3));
+        if (kind >> 8 != USIR_LAZY_LOGIC) {
+            emit_spill_load(output, offset, 10, b);
+            emit_word(output, offset,
+                      memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                           (unsigned)offsetof(UsirMachine, lazy_b), 3));
+        }
+        emit_word(output, offset, UINT32_C(0x52800009) | kind << 5); /* movz w9,#kind */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                       (unsigned)offsetof(UsirMachine, lazy_kind), 3));
+        pending->mask = 0;
+        return;
+    }
+#endif
     /* ldp x13,x14,[x17,#flags] */
     emit_word(output, offset, UINT32_C(0xa9403a2d) |
                                   (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);

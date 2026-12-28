@@ -331,7 +331,16 @@ typedef struct UsirMachine {
      * linked yet names its own branch here, and that of the same exit's path
      * for a target that needs no flags, or zero. */
     uint64_t link_site, link_elided;
+    /* SKR_X64_LAZY_FLAGS: the flags of an ADD, SUB or logic operation that
+     * have not been worked out yet. lazy_kind is (USIR_LAZY_* << 8 | width),
+     * or zero when flags and defined_flags are current. Emptied before control
+     * returns from translated code. lazy_lr and flags_stub serve a block that
+     * needs the flags current on entry. */
+    uint64_t lazy_kind, lazy_a, lazy_b, lazy_lr;
+    void (*flags_stub)(void);
 } UsirMachine;
+
+enum { USIR_LAZY_ADD = 1, USIR_LAZY_SUB, USIR_LAZY_LOGIC };
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also
  * leaves the block unless the loaded 64-bit value is a canonical address. */
