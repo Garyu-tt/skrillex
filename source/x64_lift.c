@@ -1301,13 +1301,16 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
                 program, USIR_OP_EXTRACT_BIT, usir_type_integer(1), &prior, 1, 0, 0);
             const UsirValue overflow = constant(program, 1, 0);
             const UsirValue store[] = {address, value};
-            if (!carry || !overflow || !set_common_flags(program, 16, value, 0) ||
-                !set_flag(program, USIR_FLAG_CARRY, carry) ||
-                !set_flag(program, USIR_FLAG_OVERFLOW, overflow) ||
-                usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
-                                 USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
+            /* Commit the memory write before changing architectural flags.
+             * A checked store may fault; on that path flags must remain untouched. */
+            if (!carry || !overflow ||
+                usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) != USIR_STATUS_OK)
                 return 0;
-            return usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
+            return set_common_flags(program, 16, value, 0) &&
+                   set_flag(program, USIR_FLAG_CARRY, carry) &&
+                   set_flag(program, USIR_FLAG_OVERFLOW, overflow) &&
+                   usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
+                                    USIR_FLAG_AUXILIARY) == USIR_STATUS_OK;
         }
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source);
