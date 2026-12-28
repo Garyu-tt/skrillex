@@ -996,7 +996,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         uint64_t index_value;
     } r12_all_scale_cases[] = {
         {0x25, 0, 16}, /* scale=1: R13(8) + R12(16) + disp32(8) */
-        {0xa5, 2, 4}   /* scale=4: R13(8) + R12(4)*4 + disp32(8) */
+        {0x65, 1, 12}, /* scale=2: R13(8) + R12(12)*2 + disp32(8) */
+        {0xa5, 2, 4},  /* scale=4: R13(8) + R12(4)*4 + disp32(8) */
+        {0xe5, 3, 3}   /* scale=8: R13(8) + R12(3)*8 + disp32(8) */
     };
     for (size_t sample = 0;
          sample < sizeof r12_all_scale_cases / sizeof r12_all_scale_cases[0];
