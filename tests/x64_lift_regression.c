@@ -1073,7 +1073,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
         assert(ram[32] == 0x00 && ram[33] == 0xc0);
-        assert(ram[31] == 0xb7 && ram[34] == 0xb7);
+        assert(ram[31] == 0xdb && ram[34] == 0xb7); /* Preserve the byte written by the successful crossing retry. */
         assert(machine.registers[13] == 8 &&
                machine.registers[12] == r12_all_scale_cases[sample].index_value);
         assert(machine.flags & FLAG(DIRECTION));
