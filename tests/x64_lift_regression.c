@@ -1046,7 +1046,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(fault_machine.next_pc == before_fault_machine.next_pc &&
                fault_machine.exception == before_fault_machine.exception &&
                fault_machine.exited == before_fault_machine.exited &&
-               fault_machine.memory_base == before_fault_machine.memory_base);
+               fault_machine.memory_base == before_fault_machine.memory_base &&
+               fault_machine.memory == before_fault_machine.memory &&
+               fault_machine.memory_size == before_fault_machine.memory_size);
         assert(!memcmp(before_fault, ram, sizeof ram));
 
         /* The exact minimum extent [0, 34) contains both operand bytes. */
