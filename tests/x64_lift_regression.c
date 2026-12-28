@@ -1059,7 +1059,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(fault_machine.registers[13] == 8 &&
                fault_machine.registers[12] == r12_all_scale_cases[sample].index_value);
         assert(fault_machine.flags & FLAG(DIRECTION));
-        const sarw_arithmetic_flags = FLAG(CARRY) | FLAG(PARITY) | FLAG(SIGN) |
+        const uint64_t sarw_arithmetic_flags = FLAG(CARRY) | FLAG(PARITY) | FLAG(SIGN) |
                                      FLAG(OVERFLOW) | FLAG(ZERO);
         assert((fault_machine.flags & sarw_arithmetic_flags) ==
                (FLAG(CARRY) | FLAG(PARITY) | FLAG(SIGN)));
