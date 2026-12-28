@@ -590,7 +590,22 @@ static void stateful_rejection_fixture(void) {
     assert(usir_emit_effect(&capacity_program, USIR_OP_SET_REGISTER,
                             &capacity_value, 1, 0, 0) == USIR_STATUS_OK);
     dispatch_to(&capacity_program, UINT32_C(0x1234));
-    uint8_t zero_capacity[1] = {0x5a};
+    /* Stateful sizing-only mode must accept the same NULL/zero pair. */
+    SkrAarch64EmitResult stateful_sizing;
+    assert(skr_aarch64_emit_machine(&capacity_program, NULL, 0,
+                                    &stateful_sizing) ==
+           SKR_AARCH64_EMIT_OK);
+    assert(stateful_sizing.code_size > 0);
+    assert(skr_aarch64_emit_machine(&capacity_program, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_OK);
+    uint8_t *stateful_exact = malloc(stateful_sizing.code_size);
+    assert(stateful_exact);
+    memset(stateful_exact, 0x5a, stateful_sizing.code_size);
+    assert(skr_aarch64_emit_machine(&capacity_program, stateful_exact,
+                                    stateful_sizing.code_size, NULL) ==
+           SKR_AARCH64_EMIT_OK);
+    free(stateful_exact);
+\n    uint8_t zero_capacity[1] = {0x5a};
     SkrAarch64EmitResult capacity_result;
     assert(skr_aarch64_emit_machine(&capacity_program, zero_capacity, 0,
                                     &capacity_result) ==
