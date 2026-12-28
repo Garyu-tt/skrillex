@@ -1280,17 +1280,25 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
         if (instruction->memory_shift) {
-            const UsirValue extended = usir_emit_value(
-                program, USIR_OP_SIGN_EXTEND, usir_type_integer(64), &prior, 1, 0, 0);
-            const UsirValue shifted64 = binary(program, USIR_OP_ASHR, 64, extended,
-                                               constant(program, 64, 1));
-            const UsirValue value = binary(program, USIR_OP_IAND, 16, shifted64,
-                                            constant(program, 16, UINT16_MAX));
+            /* Build SARW-by-one from bit extracts and i16 selects. This keeps
+             * the operation within the emitter's supported narrow logic path. */
+            UsirValue value = constant(program, 16, 0);
+            for (unsigned bit = 0; bit < 16; ++bit) {
+                const UsirValue source_bit = usir_emit_value(
+                    program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
+                    &prior, 1, bit == 15 ? 15 : bit + 1, 0);
+                const UsirValue set = usir_emit_value(
+                    program, USIR_OP_SELECT, usir_type_integer(16),
+                    (UsirValue[]){source_bit, constant(program, 16, UINT16_C(1) << bit),
+                                  constant(program, 16, 0)}, 3, 0, 0);
+                value = binary(program, USIR_OP_IOR, 16, value, set);
+                if (!source_bit || !set || !value) return 0;
+            }
             const UsirValue carry = usir_emit_value(
                 program, USIR_OP_EXTRACT_BIT, usir_type_integer(1), &prior, 1, 0, 0);
             const UsirValue overflow = constant(program, 1, 0);
             const UsirValue store[] = {address, value};
-            if (!value || !carry || !overflow || !set_common_flags(program, 16, value, 0) ||
+            if (!carry || !overflow || !set_common_flags(program, 16, value, 0) ||
                 !set_flag(program, USIR_FLAG_CARRY, carry) ||
                 !set_flag(program, USIR_FLAG_OVERFLOW, overflow) ||
                 usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
