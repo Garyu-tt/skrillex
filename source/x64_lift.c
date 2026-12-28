@@ -3251,7 +3251,8 @@ static int lift_register_transfer(UsirProgram *program, const SkrX64SystemInstru
  * those of a plain access. CR0 and CR4 must allow SSE, which the define's user,
  * a runtime for user programs, guarantees. */
 typedef struct XmmPlan {
-    enum { XMM_NONE, XMM_LOAD, XMM_STORE, XMM_REGISTERS, XMM_TO_GPR, XMM_FROM_GPR, XMM_FLOAT } kind;
+    enum { XMM_NONE, XMM_LOAD, XMM_STORE, XMM_REGISTERS, XMM_TO_GPR, XMM_FROM_GPR, XMM_FLOAT,
+           XMM_MASK } kind;
     /* XMM_REGISTERS: operation is a UsirXmmKind with imm8; from_memory reads
      * `bytes` of the source into the scratch vector first. */
     unsigned immediate;
@@ -3431,6 +3432,9 @@ static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
     case SKR_X64_SYSTEM_PAND_REGISTER: p.kind = XMM_REGISTERS; p.operation = USIR_XMM_AND; break;
     case SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER:
         p.kind = XMM_REGISTERS; p.operation = USIR_XMM_UNPACK_LOW64; break;
+    /* PMOVMSKB, MOVMSKPS, MOVMSKPD: how string functions read a comparison. */
+    case SKR_X64_SYSTEM_PMOVMSKB_REGISTER:
+        p.kind = XMM_MASK; p.operation = in->width ? in->width : 1; break;
     case SKR_X64_SYSTEM_MOVD_GPR_XMM:
     case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         p.kind = XMM_TO_GPR; p.bytes = in->opcode == SKR_X64_SYSTEM_MOVQ_GPR_XMM ? 8 : 4; break;
@@ -3558,6 +3562,11 @@ static int lift_xmm(UsirProgram *program, const SkrX64SystemInstruction *in,
         return usir_emit_effect(program, USIR_OP_XMM_OP, NULL, 0, 0,
                                 p.reg | source << 8 | p.operation << 16 |
                                     p.immediate << 24) == USIR_STATUS_OK;
+    }
+    if (p.kind == XMM_MASK) {
+        UsirValue value = usir_emit_value(program, USIR_OP_XMM_GET, usir_type_integer(32), NULL, 0,
+                                          0, p.source | USIR_XMM_GET_MASK(p.operation));
+        return value && write_move_register(program, 32, p.reg, 0, value);
     }
     if (p.kind == XMM_TO_GPR) {
         UsirValue value = usir_emit_value(program, USIR_OP_XMM_GET,

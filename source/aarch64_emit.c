@@ -1101,9 +1101,11 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->cold_words += cold;
             break;
         }
-        case USIR_OP_XMM_GET:
-            emitted = 3;
+        case USIR_OP_XMM_GET: {
+            const unsigned lane = instruction->auxiliary >> 8;
+            emitted = !lane ? 3 : lane == 1 ? 10 : lane == 4 ? 8 : 7;
             break;
+        }
         case USIR_OP_XMM_SET:
             emitted = value_type(program, instruction->inputs[0]).bits == 32 ? 4 : 3;
             break;
@@ -2255,6 +2257,31 @@ static void emit_machine_guest_load(
 static void emit_xmm_base(uint8_t *output, size_t *offset) {
     emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                                    AARCH64_MACHINE_XMM_OFFSET, 3));
+}
+
+/* x10 holds the XMM array: gather the sign bit of each lane into w9. */
+static void emit_machine_xmm_mask(uint8_t *output, size_t *offset,
+                                  const UsirInstruction *instruction) {
+    const unsigned lane = instruction->auxiliary >> 8;
+    emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3dc00000), 0, 10,
+                                                   USIR_XMM_REGISTER(instruction->auxiliary) * 16,
+                                                   4)); /* ldr q0 */
+    if (lane == 1) {
+        emit_word(output, offset, UINT32_C(0x6f090400)); /* ushr v0.16b,#7 */
+        emit_word(output, offset, UINT32_C(0x6f191400)); /* usra v0.8h,#7 */
+        emit_word(output, offset, UINT32_C(0x6f321400)); /* usra v0.4s,#14 */
+        emit_word(output, offset, UINT32_C(0x6f641400)); /* usra v0.2d,#28 */
+    } else if (lane == 4) {
+        emit_word(output, offset, UINT32_C(0x6f210400)); /* ushr v0.4s,#31 */
+        emit_word(output, offset, UINT32_C(0x6f611400)); /* usra v0.2d,#31 */
+    } else {
+        emit_word(output, offset, UINT32_C(0x6f410400)); /* ushr v0.2d,#63 */
+    }
+    emit_word(output, offset, UINT32_C(0x0e013c09)); /* umov w9,v0.b[0] */
+    emit_word(output, offset, UINT32_C(0x0e113c0a)); /* umov w10,v0.b[8] */
+    /* orr w9,w9,w10,lsl #(lanes in the low half) */
+    emit_word(output, offset, UINT32_C(0x2a0a0129) | (8u / lane) << 10);
+    emit_spill_store(output, offset, 9, instruction->result);
 }
 
 static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
@@ -4091,6 +4118,10 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_XMM_GET: {
             const unsigned bytes = machine_memory_bytes(instruction->type);
             emit_xmm_base(output, &offset);
+            if (instruction->auxiliary >> 8) {
+                emit_machine_xmm_mask(output, &offset, instruction);
+                break;
+            }
             emit_word(output, &offset,
                       memory_unsigned_word(bytes == 8 ? UINT32_C(0xf9400000)
                                                       : UINT32_C(0xb9400000),

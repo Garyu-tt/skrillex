@@ -189,6 +189,9 @@ typedef enum UsirOpcode {
 /* reserved of USIR_OP_XMM_LOAD/STORE. */
 #define USIR_XMM(reg, bytes) ((uint8_t)((reg) | ((bytes) == 16 ? 2u : (bytes) == 8 ? 1u : 0u) << 4))
 #define USIR_XMM_REGISTER(x) ((x) & 15u)
+/* XMM_GET auxiliary: the register, or for an i32 result the sign bits of its
+ * lanes of `width` (1, 4 or 8) bytes. */
+#define USIR_XMM_GET_MASK(width) ((uint32_t)(width) << 8)
 #define USIR_XMM_BYTES(x) (4u << (((x) >> 4) & 3u))
 #define USIR_XMM_ALIGNED 0x40u  /* leave unless the address is 16-byte aligned */
 #define USIR_XMM_HIGH 0x80u     /* store the upper eight bytes */

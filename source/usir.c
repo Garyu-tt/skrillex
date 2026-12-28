@@ -630,11 +630,14 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                      usir_type_equal(input_type(program, instruction, 0), usir_type_integer(64)));
             break;
         }
-        case USIR_OP_XMM_GET:
-            valid = !instruction->input_count && instruction->auxiliary < 16u &&
+        case USIR_OP_XMM_GET: {
+            const uint32_t lane = instruction->auxiliary >> 8;
+            valid = !instruction->input_count && !(instruction->auxiliary & 0xf0u) &&
+                    (!lane || lane == 1 || lane == 4 || lane == 8) &&
                     (usir_type_equal(instruction->type, usir_type_integer(32)) ||
-                     usir_type_equal(instruction->type, usir_type_integer(64)));
+                     (!lane && usir_type_equal(instruction->type, usir_type_integer(64))));
             break;
+        }
         case USIR_OP_XMM_SET:
             valid = !instruction->result && instruction->input_count == 1 &&
                     instruction->auxiliary < 16u &&
