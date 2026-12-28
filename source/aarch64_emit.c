@@ -603,6 +603,19 @@ static int keeps_flags_pending(unsigned opcode) {
     }
 }
 
+/* Undefining AF neither shows the flags nor needs the value waiting for it: a
+ * logic operation does this straight after its other flags, while an earlier
+ * ADD or SUB may still be waiting to write AF. Dropping that value keeps one
+ * operation's flags pending, which the flush can record as operands. */
+static int drops_pending_auxiliary(const UsirInstruction *instruction,
+                                   PendingFlags *pending) {
+    if (instruction->opcode != USIR_OP_UNDEFINE_FLAG ||
+        instruction->auxiliary != USIR_FLAG_AUXILIARY)
+        return 0;
+    pending->mask &= ~(1u << USIR_FLAG_AUXILIARY);
+    return 1;
+}
+
 /* These leave the block only through emit_machine_guest_exit, which writes the
  * waiting flags there: the path that stays in the block need not. */
 static int flags_wait_for_exit(unsigned opcode) {
@@ -721,7 +734,8 @@ static int lazy_block(const MachinePlan *plan) {
             continue;
         }
         const int waits = flags_wait_for_exit(opcode);
-        if (pending.mask && (waits || !keeps_flags_pending(opcode))) {
+        if (!drops_pending_auxiliary(instruction, &pending) && pending.mask &&
+            (waits || !keeps_flags_pending(opcode))) {
             if (whole && !lazy_pattern(plan, &pending, &a, &b)) whole = 0;
             const int all = flags_all_written(pending.mask | undefined);
             if (!cleared && !all) stale = 1;
@@ -860,7 +874,8 @@ static SkrAarch64EmitStatus preflight_machine(
                                     SIZE_MAX);
         }
 
-        if (opcode != USIR_OP_SET_FLAG && !keeps_flags_pending(opcode) &&
+        if (!drops_pending_auxiliary(instruction, &pending) &&
+            opcode != USIR_OP_SET_FLAG && !keeps_flags_pending(opcode) &&
             !flags_wait_for_exit(opcode)) {
             words += flag_flush_words(&pending, plan);
             pending.mask = 0;
@@ -1302,7 +1317,9 @@ static void emit_machine_prologue(uint8_t *output, size_t *offset, size_t *cold,
                                   const MachinePlan *plan) {
     /* mov x17,x0 */
     emit_word(output, offset, UINT32_C(0xaa0003f1));
-#if AARCH64_LAZY_FLAGS
+#if !AARCH64_LAZY_FLAGS
+    (void)cold;
+#else
     if (plan->lazy < 0) {
         /* ldr x9,[lazy_kind]; cbnz x9,<cold>, which calls the stub and returns. */
         emit_word(output, offset,
@@ -3383,8 +3400,10 @@ static PeepInsn peep_decode(uint32_t w) {
     return i;
 }
 
+#if AARCH64_STATIC_REGS
 /* Whether control may go to the target; adr only names it. */
 static int peep_flows(int branch) { return branch && branch != 21; }
+#endif
 
 static size_t peep_target(uint32_t w, int width, size_t at) {
     if (width == 21) {
@@ -4019,7 +4038,8 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     plan.program = program;
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
-        if (instruction->opcode != USIR_OP_SET_FLAG &&
+        if (!drops_pending_auxiliary(instruction, &pending) &&
+            instruction->opcode != USIR_OP_SET_FLAG &&
             !keeps_flags_pending(instruction->opcode) &&
             !flags_wait_for_exit(instruction->opcode))
             emit_flag_flush(output, &offset, &pending, program, &plan);
