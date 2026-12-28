@@ -587,7 +587,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !xor_modrm && !bit_test_immediate && !memory_bit_modify && !memory_bit_test && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
-         !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
+         !(opcode == 0x90 && !rex) && opcode != 0xc1 && (opcode != 0xd1 || !system_mode) &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
