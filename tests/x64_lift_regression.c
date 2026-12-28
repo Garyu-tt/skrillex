@@ -1040,6 +1040,20 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                fault_machine.defined_flags == machine.defined_flags);
         assert(!memcmp(before_fault, ram, sizeof ram));
 
+        /* A two-byte SARW beginning at the final accessible byte must also
+         * fault atomically; checking only an address at memory_size misses
+         * cross-boundary operand handling. */
+        UsirMachine crossing_fault_machine = machine;
+        crossing_fault_machine.registers[13] -= 1;
+        crossing_fault_machine.memory_size = 32;
+        uint8_t before_crossing_fault[sizeof ram];
+        memcpy(before_crossing_fault, ram, sizeof ram);
+        assert(skr_x64_memory_address(&lift.memory_access, &crossing_fault_machine) == 31);
+        assert(usir_execute(program, &crossing_fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(crossing_fault_machine.flags == machine.flags &&
+               crossing_fault_machine.defined_flags == machine.defined_flags);
+        assert(!memcmp(before_crossing_fault, ram, sizeof ram));
+
         assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
         assert(ram[32] == 0x00 && ram[33] == 0xc0);
