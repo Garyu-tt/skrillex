@@ -605,7 +605,8 @@ static void stateful_rejection_fixture(void) {
                                     stateful_sizing.code_size, NULL) ==
            SKR_AARCH64_EMIT_OK);
     free(stateful_exact);
-\n    uint8_t zero_capacity[1] = {0x5a};
+
+    uint8_t zero_capacity[1] = {0x5a};
     SkrAarch64EmitResult capacity_result;
     assert(skr_aarch64_emit_machine(&capacity_program, zero_capacity, 0,
                                     &capacity_result) ==
