@@ -426,6 +426,11 @@ static void rejection_fixture(void) {
     for (size_t index = 0; index < sizeof short_buffer; ++index)
         assert(short_buffer[index] == 0xa5);
 
+    uint8_t zero_capacity_sentinel = 0x3c;
+    assert(skr_aarch64_emit(&program, &zero_capacity_sentinel, 0, &result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(result.code_size == 12 && zero_capacity_sentinel == 0x3c);
+
     /* NULL output is valid only for a zero-capacity sizing query. */
     assert(skr_aarch64_emit(&program, NULL, 1, &result) ==
            SKR_AARCH64_EMIT_INVALID_ARGUMENT);
@@ -526,6 +531,14 @@ static void stateful_lift_fixture(void) {
     assert(result.code_size == sizeof expected);
     for (size_t index = 0; index < sizeof short_output; ++index)
         assert(short_output[index] == 0xa5);
+
+    /* A non-null output with zero capacity is a sizing failure, not invalid. */
+    uint8_t zero_capacity_sentinel = 0x6b;
+    assert(skr_aarch64_emit_machine(&program, &zero_capacity_sentinel, 0,
+                                    &result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(result.code_size == sizeof expected);
+    assert(zero_capacity_sentinel == 0x6b);
     usir_program_free(&program);
 }
 
