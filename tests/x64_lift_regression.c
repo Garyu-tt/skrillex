@@ -299,8 +299,12 @@ static void check_bit_scan(UsirProgram *program) {
                         UINT16_C(0x8010), 4, 0, destination);
     check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
                         UINT32_C(0x80000010), 31, 0, destination);
+    check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
+                        UINT32_C(0x80000000), 31, 0, destination);
     check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
                         UINT16_C(0x8010), 15, 0, destination);
+    check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
+                        UINT16_C(0x8000), 15, 0, destination);
     check_bit_scan_case(program, bsf_alias, sizeof bsf_alias, 0, 0, 64,
                         UINT64_C(0x1000), 12, 0, UINT64_C(0x1000));
 
@@ -309,6 +313,10 @@ static void check_bit_scan(UsirProgram *program) {
     check_bit_scan_case(program, bsr64, sizeof bsr64, 8, 2, 64,
                         0, 0, 1, destination);
     check_bit_scan_case(program, bsf32, sizeof bsf32, 1, 0, 32,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsr32, sizeof bsr32, 10, 9, 32,
+                        0, 0, 1, destination);
+    check_bit_scan_case(program, bsf16, sizeof bsf16, 10, 9, 16,
                         0, 0, 1, destination);
     check_bit_scan_case(program, bsr16, sizeof bsr16, 10, 9, 16,
                         0, 0, 1, destination);
