@@ -1052,6 +1052,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         assert(usir_execute(program, &crossing_fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
         assert(crossing_fault_machine.flags == machine.flags &&
                crossing_fault_machine.defined_flags == machine.defined_flags);
+        assert(crossing_fault_machine.next_pc == machine.next_pc); /* A fault must not retire the instruction. */
         assert(crossing_fault_machine.registers[13] == 7 &&
                crossing_fault_machine.registers[12] == machine.registers[12]);
         assert(!memcmp(before_crossing_fault, ram, sizeof ram));
