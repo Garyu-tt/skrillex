@@ -755,6 +755,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         unsigned modrm = code[position++];
         const unsigned operation = (modrm & 0xf8u);
         const int to_memory = (modrm >> 6) != 3u;
+        if (operand16 && opcode == 0xd1 &&
+            !(system_mode && to_memory && (modrm & 0x38u) == 0x38u))
+            return DECODE_UNSUPPORTED;
         decoded.destination = (modrm & 7u) | rm_extension;
         if (opcode == 0xc1 && (operation == 0xc0u || operation == 0xc8u)) {
             if (position == size) return DECODE_INCOMPLETE;
