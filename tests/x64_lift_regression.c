@@ -1031,7 +1031,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
          * RAM extent must not alter memory or architectural flags.  Retrying
          * the same lifted instruction after restoring the extent must work. */
         UsirMachine fault_machine = machine;
-        fault_machine.memory_size = 32;
+        /* One byte of the two-byte operand is in range; the second crosses
+         * the accessible-RAM boundary and must not permit a partial RMW. */
+        fault_machine.memory_size = 33;
         UsirMachine before_fault_machine = fault_machine;
         uint8_t before_fault[sizeof ram];
         memcpy(before_fault, ram, sizeof ram);
