@@ -24,7 +24,7 @@
 #include <unistd.h>
 
 enum {
-    FORMAT = 2, /* 2: translated code tests USIR_TLB_TAG */
+    FORMAT = 3, /* 2: translated code tests USIR_TLB_TAG; 3: group_addend */
     RECORD_MAGIC = 0x4b4c4253, /* "SBLK" */
     BUCKETS = 1 << 16,
     BUFFER_BYTES = 256 * 1024,

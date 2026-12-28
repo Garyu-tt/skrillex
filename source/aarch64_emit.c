@@ -424,6 +424,28 @@ enum {
     AARCH64_MAX_BRANCH_WORDS = 0x01ffffff
 };
 
+#ifdef SKR_AARCH64_GROUP_ACCESS
+#define AARCH64_GROUP_ACCESS 1
+#else
+#define AARCH64_GROUP_ACCESS 0
+#endif
+
+/* Guest loads, or guest stores, at constant distances from one another, with no
+ * other memory access between the first and the last.  The first checks the
+ * whole range once; each then only adds the addend it left.  When the check
+ * fails, every member falls back to the check it would have made alone, so what
+ * the block does is the same either way. */
+enum {
+    AARCH64_GROUP_LIMIT = 48,
+    AARCH64_GROUP_SPAN = 256, /* keeps every immediate in range */
+};
+
+typedef struct AccessGroup {
+    uint32_t first, last; /* instruction indexes */
+    uint32_t below;       /* bytes from the lowest address up to the first one */
+    uint32_t span;        /* bytes from the lowest address to the highest end */
+} AccessGroup;
+
 typedef struct MachinePlan {
     size_t frame_size;
     size_t adjust_words;
@@ -433,6 +455,8 @@ typedef struct MachinePlan {
     int has_undefined_exit;
     int has_memory_fault_exit;
     size_t cold_words; /* side paths of guest accesses, placed after the block */
+    unsigned group_count;
+    AccessGroup groups[AARCH64_GROUP_LIMIT];
     /* While emitting: the flags not yet written, for the exits to write. */
     const struct PendingFlags *waiting;
     const UsirProgram *program;
@@ -936,6 +960,131 @@ static inline uint32_t xmm_held_after(uint32_t held, const UsirInstruction *inst
     return xmm_held_step(held, instruction);
 }
 
+#if AARCH64_GROUP_ACCESS
+/* A value as a root value plus a constant; a root of 0 marks a constant. */
+typedef struct Offset {
+    uint32_t root;
+    uint64_t add;
+} Offset;
+
+static void plan_access_groups(const UsirProgram *program, MachinePlan *plan) {
+    Offset value[SKR_AARCH64_MACHINE_MAX_SSA_VALUES + 1];
+    Offset held[32];
+    uint32_t fresh = SKR_AARCH64_MACHINE_MAX_SSA_VALUES;
+    for (unsigned r = 0; r < 32; ++r) held[r] = (Offset){++fresh, 0};
+    for (uint32_t v = 0; v <= program->value_count; ++v) value[v] = (Offset){v, 0};
+
+    /* The run being collected. */
+    uint32_t first = 0, last = 0, members = 0, opcode = 0, root = 0;
+    uint64_t base = 0, guarded = 0;
+    int64_t low = 0, high = 0;
+#define CLOSE()                                                                     \
+    do {                                                                            \
+        if (members > 1 && plan->group_count < AARCH64_GROUP_LIMIT)                 \
+            plan->groups[plan->group_count++] = (AccessGroup){                      \
+                first, last, (uint32_t)-low, (uint32_t)(high - low)};               \
+        members = 0;                                                                \
+    } while (0)
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const UsirInstruction *i = &program->instructions[index];
+        switch ((UsirOpcode)i->opcode) {
+        case USIR_OP_CONSTANT:
+            value[i->result] = (Offset){0, i->immediate};
+            break;
+        case USIR_OP_GET_REGISTER:
+            if (i->type.bits == 64) value[i->result] = held[i->auxiliary & 31u];
+            break;
+        case USIR_OP_SET_REGISTER:
+            held[i->auxiliary & 31u] = value_type(program, i->inputs[0]).bits == 64
+                                           ? value[i->inputs[0]] : (Offset){++fresh, 0};
+            break;
+        case USIR_OP_SET_REGISTER_SLICE:
+            held[i->auxiliary & 31u] = (Offset){++fresh, 0};
+            break;
+        case USIR_OP_IADD:
+        case USIR_OP_ISUB: {
+            const Offset a = value[i->inputs[0]], b = value[i->inputs[1]];
+            if (i->type.bits != 64) break;
+            if (i->opcode == USIR_OP_IADD && !b.root)
+                value[i->result] = (Offset){a.root, a.add + b.add};
+            else if (i->opcode == USIR_OP_IADD && !a.root)
+                value[i->result] = (Offset){b.root, a.add + b.add};
+            else if (i->opcode == USIR_OP_ISUB && !b.root)
+                value[i->result] = (Offset){a.root, a.add - b.add};
+            break;
+        }
+        case USIR_OP_GUEST_LOAD:
+        case USIR_OP_GUEST_STORE: {
+            const int store = i->opcode == USIR_OP_GUEST_STORE;
+            if (!store && i->auxiliary & (USIR_GUEST_LOAD_WRITE | USIR_GUEST_LOAD_CANONICAL)) {
+                CLOSE();
+                break;
+            }
+            const unsigned bytes = machine_memory_bytes(
+                store ? value_type(program, i->inputs[1]) : i->type);
+            const Offset at = value[i->inputs[0]];
+            const uint64_t guard = store ? guest_store_guarded(i) : 0;
+            if (members && i->opcode == opcode && at.root == root && guard == guarded) {
+                const int64_t d = (int64_t)(at.add - base);
+                const int64_t l = d < low ? d : low;
+                const int64_t h = d + (int64_t)bytes > high ? d + (int64_t)bytes : high;
+                if (d > -AARCH64_GROUP_SPAN && d < AARCH64_GROUP_SPAN &&
+                    h - l <= AARCH64_GROUP_SPAN) {
+                    low = l, high = h, last = (uint32_t)index, ++members;
+                    break;
+                }
+            }
+            CLOSE();
+            first = last = (uint32_t)index, members = 1, opcode = i->opcode;
+            root = at.root, base = at.add, guarded = guard, low = 0, high = bytes;
+            break;
+        }
+        case USIR_OP_LOAD:
+        case USIR_OP_STORE:
+        case USIR_OP_ATOMIC_RMW:
+        case USIR_OP_FENCE:
+        case USIR_OP_XMM_LOAD:
+        case USIR_OP_XMM_STORE:
+            CLOSE();
+            break;
+        default: /* computes a value or a flag; registers change only above */
+            break;
+        }
+    }
+    CLOSE();
+#undef CLOSE
+}
+#endif
+
+/* The group the access at `index` belongs to, or NULL. */
+static const AccessGroup *access_group(const MachinePlan *plan, const UsirProgram *program,
+                                       size_t index) {
+    for (unsigned g = 0; g < plan->group_count; ++g) {
+        const AccessGroup *group = &plan->groups[g];
+        if (index >= group->first && index <= group->last &&
+            program->instructions[index].opcode == program->instructions[group->first].opcode)
+            return group;
+    }
+    return NULL;
+}
+
+/* What emit_group_access writes: the words in the block, and in `side` those on
+ * the side path ahead of the refill. */
+static size_t group_words(const UsirProgram *program, const AccessGroup *group, size_t index,
+                          unsigned bytes, size_t *side) {
+    const UsirInstruction *instruction = &program->instructions[index];
+    const int store = instruction->opcode == USIR_OP_GUEST_STORE;
+    const int head = index == group->first;
+    *side = (head ? 1u : 0u) +
+            (store ? constant_word_count(guest_store_guarded(instruction), 64) + 3 : 0) + 1 +
+            skr_aarch64_tlb_probe_words(bytes) + 1;
+    if (!head) return 3;
+    size_t words = 1 + 1 + skr_aarch64_tlb_probe_words(group->span) - 1 + 1 + 1;
+    if (store)
+        words += constant_word_count(guest_store_guarded(instruction) - (group->span - 1u), 64) + 3;
+    return words;
+}
+
 static SkrAarch64EmitStatus preflight_machine(
     const UsirProgram *program, SkrAarch64EmitResult *result,
     MachinePlan *plan) {
@@ -952,6 +1101,9 @@ static SkrAarch64EmitStatus preflight_machine(
                          "stateful SSA spill budget is exhausted");
 
     memset(plan, 0, offsetof(MachinePlan, late_def));
+#if AARCH64_GROUP_ACCESS
+    plan_access_groups(program, plan);
+#endif
     plan_late_flag_values(program, plan);
     plan->program = program;
     /* With static registers the trampoline reserves the slots once. */
@@ -1182,11 +1334,20 @@ static SkrAarch64EmitStatus preflight_machine(
             /* address, table, probe, load, result; out of line: refill and the
              * side exit (pc, store pc, count, store count, exited, store,
              * epilogue). */
-            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
-            emitted = 2 + skr_aarch64_tlb_probe_words(bytes) + 2 + AARCH64_GUEST_ORDER_WORDS +
-                      (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
-            if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
-                emitted += constant_word_count(guest_store_guarded(instruction), 64) + 3;
+            size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
+            const AccessGroup *group = access_group(plan, program, index);
+            if (group) {
+                size_t side = 0;
+                emitted = 1 + group_words(program, group, index, bytes, &side) + 2 +
+                          AARCH64_GUEST_ORDER_WORDS;
+                cold += side;
+                emitted += cold;
+            } else {
+                emitted = 2 + skr_aarch64_tlb_probe_words(bytes) + 2 + AARCH64_GUEST_ORDER_WORDS +
+                          (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
+                if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
+                    emitted += constant_word_count(guest_store_guarded(instruction), 64) + 3;
+            }
             plan->cold_words += cold;
             break;
         }
@@ -1200,9 +1361,19 @@ static SkrAarch64EmitStatus preflight_machine(
                     "guest store requires i64 address and i8/i16/i32/i64 value");
             /* address, guard constant, sub, cmp, branch, table, probe, value,
              * store; out of line: refill and the side exit. */
-            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
-            emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
-                      1 + skr_aarch64_tlb_probe_words(bytes) + 2 + AARCH64_GUEST_ORDER_WORDS + cold;
+            size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
+            const AccessGroup *group = access_group(plan, program, index);
+            if (group) {
+                size_t side = 0;
+                emitted = 1 + group_words(program, group, index, bytes, &side) + 2 +
+                          AARCH64_GUEST_ORDER_WORDS;
+                cold += side;
+                emitted += cold;
+            } else {
+                emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
+                          1 + skr_aarch64_tlb_probe_words(bytes) + 2 + AARCH64_GUEST_ORDER_WORDS +
+                          cold;
+            }
             plan->cold_words += cold;
             break;
         }
@@ -2366,32 +2537,106 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
               UINT32_C(0xb5000000) | ((uint32_t)back & 0x7ffffu) << 5 | 12u); /* cbnz x12,hit */
 }
 
+/* The address check of an access that belongs to a group, in place of its own:
+ * x9 holds its address and x12 its host address on return.  What it would have
+ * done alone goes to the side path, ending just before the refill, whose start
+ * the caller's emit_guest_refill then writes.  Returns the hit offset. */
+static size_t emit_group_access(uint8_t *output, size_t *offset, size_t *cold,
+                                const UsirInstruction *instruction, const MachinePlan *plan,
+                                const AccessGroup *group, unsigned bytes) {
+    const int store = instruction->opcode == USIR_OP_GUEST_STORE;
+    const int head = instruction == &plan->program->instructions[group->first];
+    const unsigned table = store ? AARCH64_MACHINE_STORE_TABLE_OFFSET
+                                 : AARCH64_MACHINE_LOAD_TABLE_OFFSET;
+    const unsigned slot = (unsigned)offsetof(UsirMachine, group_addend);
+    const size_t fail = *cold;                      /* head: forget the group */
+    const size_t alone = *cold + (head ? 4u : 0u); /* this access by itself */
+    uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
+    UsirInstruction guarded = *instruction;
+    guarded.result = 13;
+    guarded.type = usir_type_integer(64);
+    if (head) {
+        emit_word(output, offset, UINT32_C(0xd100012d) | group->below << 10); /* sub x13,x9,# */
+        if (store) {
+            guarded.result = 11;
+            guarded.immediate = guest_store_guarded(instruction) - (group->span - 1u);
+            emit_constant(output, offset, &guarded);
+            emit_word(output, offset, UINT32_C(0xcb0b01ab)); /* sub x11,x13,x11 */
+            emit_word(output, offset, UINT32_C(0xf100001f) |
+                      (USIR_GUEST_STORE_GUARD + group->span - 1u) << 10 |
+                      UINT32_C(11) << 5); /* cmp x11,# */
+            emit_word(output, offset, skr_tlb_probe_branch(3u, *offset / 4, fail / 4));
+        }
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17, table, 3));
+        /* Without its last word, the add, the probe leaves the addend in x12. */
+        const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 13, 10, 12, 11, 16,
+                                                       group->span, (fail - *offset) / 4);
+        for (size_t i = 0; i + 1 < used; ++i) emit_word(output, offset, probe[i]);
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9000000), 12, 17, slot, 3));
+    } else {
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 12, 17, slot, 3));
+        /* cbz x12,alone */
+        emit_word(output, offset, UINT32_C(0xb400000c) |
+                  ((uint32_t)((alone - *offset) / 4) & 0x7ffffu) << 5);
+    }
+    emit_word(output, offset, UINT32_C(0x8b09018c)); /* add x12,x12,x9 */
+    const size_t hit = *offset;
+
+    if (head)
+        emit_word(output, cold, memory_unsigned_word(UINT32_C(0xf9000000), 31, 17, slot, 3));
+    const size_t exit_at = *cold +
+        4u * ((store ? constant_word_count(guest_store_guarded(instruction), 64) + 3 : 0) + 1 +
+              skr_aarch64_tlb_probe_words(bytes) + 1 + AARCH64_GUEST_REFILL_WORDS);
+    if (store) {
+        guarded.result = 13;
+        guarded.immediate = guest_store_guarded(instruction);
+        emit_constant(output, cold, &guarded);
+        emit_word(output, cold, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
+        emit_word(output, cold,
+                  UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 | UINT32_C(13) << 5);
+        emit_word(output, cold, skr_tlb_probe_branch(3u, *cold / 4, exit_at / 4));
+    }
+    emit_word(output, cold, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17, table, 3));
+    const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13, bytes,
+                                                   skr_aarch64_tlb_probe_words(bytes) + 1);
+    for (size_t i = 0; i < used; ++i) emit_word(output, cold, probe[i]);
+    emit_word(output, cold, branch_word(*cold, hit));
+    return hit;
+}
+
 static void emit_machine_guest_store(
     uint8_t *output, size_t *offset, const UsirProgram *program,
     const UsirInstruction *instruction, const MachinePlan *plan, size_t *cold) {
     const unsigned bytes =
         machine_memory_bytes(value_type(program, instruction->inputs[1]));
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
-    UsirInstruction guarded = *instruction;
-    guarded.result = 13;
-    guarded.type = usir_type_integer(64);
-    guarded.immediate = guest_store_guarded(instruction);
-    emit_constant(output, offset, &guarded);
-    emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
-    emit_word(output, offset,
-              UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
-                  UINT32_C(13) << 5); /* cmp x13,#guard */
-    /* b.lo to the side exit, past the refill. */
-    emit_word(output, offset,
-              skr_tlb_probe_branch(3u, *offset / 4, *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
-                                   AARCH64_MACHINE_STORE_TABLE_OFFSET, 3));
-    uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
-    const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
-                                                   bytes, (*cold - *offset) / 4);
-    for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
-    const size_t hit = *offset;
+    const AccessGroup *group = access_group(plan, program,
+                                            (size_t)(instruction - program->instructions));
+    size_t hit;
+    if (group)
+        hit = emit_group_access(output, offset, cold, instruction, plan, group, bytes);
+    else {
+        UsirInstruction guarded = *instruction;
+        guarded.result = 13;
+        guarded.type = usir_type_integer(64);
+        guarded.immediate = guest_store_guarded(instruction);
+        emit_constant(output, offset, &guarded);
+        emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
+        emit_word(output, offset,
+                  UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
+                      UINT32_C(13) << 5); /* cmp x13,#guard */
+        /* b.lo to the side exit, past the refill. */
+        emit_word(output, offset,
+                  skr_tlb_probe_branch(3u, *offset / 4, *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                       AARCH64_MACHINE_STORE_TABLE_OFFSET, 3));
+        uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
+        const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
+                                                       bytes, (*cold - *offset) / 4);
+        for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+        hit = *offset;
+    }
     emit_spill_load(output, offset, 11, instruction->inputs[1]);
     const uint32_t store = bytes == 8 ? UINT32_C(0xf9000000)
                          : bytes == 4 ? UINT32_C(0xb9000000)
@@ -2410,34 +2655,41 @@ static void emit_machine_guest_load(
     /* x9 address, x10 table, x12 host address; x11 and x13 are probe scratch. */
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     const int writing = (instruction->auxiliary & USIR_GUEST_LOAD_WRITE) != 0;
-    if (writing) {
-        /* The guard the following store applies; leaving here keeps that
-         * store from leaving after flags have changed. */
-        UsirInstruction guarded = *instruction;
-        guarded.result = 13;
-        guarded.type = usir_type_integer(64);
-        guarded.immediate = guest_store_guarded(instruction);
-        emit_constant(output, offset, &guarded);
-        emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
-        emit_word(output, offset,
-                  UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
-                      UINT32_C(13) << 5); /* cmp x13,#guard */
-        emit_word(output, offset,
-                  skr_tlb_probe_branch(3u, *offset / 4,
-                                       *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
-    }
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
-                                   writing ? AARCH64_MACHINE_STORE_TABLE_OFFSET
-                                           : AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
     const int canonical = (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) != 0;
-    /* A miss goes to the refill out of line. */
-    const size_t miss = (*cold - *offset) / 4;
-    uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
-    const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
-                                                   bytes, miss);
-    for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
-    const size_t hit = *offset;
+    const AccessGroup *group = access_group(
+        plan, plan->program, (size_t)(instruction - plan->program->instructions));
+    size_t hit;
+    if (group)
+        hit = emit_group_access(output, offset, cold, instruction, plan, group, bytes);
+    else {
+        if (writing) {
+            /* The guard the following store applies; leaving here keeps that
+             * store from leaving after flags have changed. */
+            UsirInstruction guarded = *instruction;
+            guarded.result = 13;
+            guarded.type = usir_type_integer(64);
+            guarded.immediate = guest_store_guarded(instruction);
+            emit_constant(output, offset, &guarded);
+            emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
+            emit_word(output, offset,
+                      UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
+                          UINT32_C(13) << 5); /* cmp x13,#guard */
+            emit_word(output, offset,
+                      skr_tlb_probe_branch(3u, *offset / 4,
+                                           *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
+        }
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                       writing ? AARCH64_MACHINE_STORE_TABLE_OFFSET
+                                               : AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
+        /* A miss goes to the refill out of line. */
+        const size_t miss = (*cold - *offset) / 4;
+        uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
+        const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
+                                                       bytes, miss);
+        for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+        hit = *offset;
+    }
     const uint32_t load = bytes == 8 ? UINT32_C(0xf9400000)
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);

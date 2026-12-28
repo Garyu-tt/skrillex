@@ -353,6 +353,9 @@ typedef struct UsirMachine {
     /* Static guest registers: what a block calls when its memory access misses
      * the table. It keeps the registers live around the call to miss_handler. */
     void (*refill_stub)(void);
+    /* SKR_AARCH64_GROUP_ACCESS: host minus guest address for the accesses one
+     * check covered, or zero to check each of them on its own. */
+    uint64_t group_addend;
 } UsirMachine;
 
 /* The tag of a load_table or store_table entry for the page of a linear address:
