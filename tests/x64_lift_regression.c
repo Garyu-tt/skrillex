@@ -1120,6 +1120,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            !lift.instruction_count && !lift.bytes_consumed &&
            lift.stop_offset == 1 && lift.stop_opcode == 0x65);
     assert(program->instruction_count == 0 && program->value_count == 0);
+    /* LOCK remains forbidden when the operand-size prefix comes first. */
+    const uint8_t operand16_locked[] = {
+        0x66, 0xf0, 0x41, 0xd1, 0x7c, 0x24, 0x1c
+    };
+    assert(skr_x64_lift_system_block(operand16_locked, sizeof operand16_locked,
+                                    pc, 1, program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && !lift.needs_more &&
+           !lift.instruction_count && !lift.bytes_consumed &&
+           lift.stop_offset == 1 && lift.stop_opcode == 0xf0);
+    assert(program->instruction_count == 0 && program->value_count == 0);
     /* FS overrides are rejected when the operand-size prefix precedes them too. */
     const uint8_t operand16_fs_override[] = {
         0x66, 0x64, 0x41, 0xd1, 0x7c, 0x24, 0x1c
