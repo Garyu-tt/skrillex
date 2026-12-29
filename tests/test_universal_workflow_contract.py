@@ -41,8 +41,8 @@ class UniversalWorkflowContract(unittest.TestCase):
 
     def test_manual_dispatch_and_read_only_permissions_remain_available(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertRegex(text, r"(?m)^  workflow_dispatch:\\s*$")
-        self.assertRegex(text, r"(?ms)^permissions:\\n  contents:\\s*read\\s*$")
+        self.assertIn("  workflow_dispatch:\\n", text)
+        self.assertIn("permissions:\\n  contents: read\\n", text)
 
 
 if __name__ == "__main__":
