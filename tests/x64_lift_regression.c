@@ -1106,6 +1106,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            USIR_STATUS_UNSUPPORTED);
     assert(program->instruction_count == 0);
     assert(program->value_count == 0);
+    assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && !lift.needs_more &&
+           !lift.instruction_count && !lift.bytes_consumed &&
+           lift.stop_offset == 0 && lift.stop_opcode == 0x65);
     assert(skr_x64_lift_system_block(rex_w_sarw, sizeof rex_w_sarw, pc, 1, program, &lift) ==
            USIR_STATUS_UNSUPPORTED);
     assert(program->instruction_count == 0);
