@@ -2690,8 +2690,12 @@ static size_t emit_group_access(uint8_t *output, size_t *offset, size_t *cold,
         emit_word(output, offset, UINT32_C(0xb400000c) |
                   ((uint32_t)((alone - *offset) / 4) & 0x7ffffu) << 5);
     }
-    emit_word(output, offset, probe_sum(UINT32_C(0x8b09018c))); /* add x12,x12,x9 */
-    const size_t hit = *offset;
+    /* An integer load keeps the add and refills resume at it: see
+     * emit_machine_guest_load.  Stores add in the access itself. */
+    const size_t sum = *offset;
+    emit_word(output, offset, store ? probe_sum(UINT32_C(0x8b09018c))
+                                    : UINT32_C(0x8b09018c)); /* add x12,x12,x9 */
+    const size_t hit = store ? *offset : sum;
 
     if (head)
         emit_word(output, cold, memory_unsigned_word(UINT32_C(0xf9000000), 31, 17, slot, 3));
@@ -2800,14 +2804,14 @@ static void emit_machine_guest_load(
         uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
         const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                        bytes, miss);
-        for (size_t i = 0; i < used; ++i)
-            emit_word(output, offset, i + 1 < used ? probe[i] : probe_sum(probe[i]));
+        for (size_t i = 0; i + 1 < used; ++i) emit_word(output, offset, probe[i]);
         hit = *offset;
+        emit_word(output, offset, probe[used - 1]); /* add x12,x12,x9 */
     }
     const uint32_t load = bytes == 8 ? UINT32_C(0xf9400000)
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
-    emit_word(output, offset, host_access(load | UINT32_C(12) << 5 | UINT32_C(11)));
+    emit_word(output, offset, load | UINT32_C(12) << 5 | UINT32_C(11));
     if (AARCH64_GUEST_ORDER_WORDS)
         emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld */
     if (canonical) {
