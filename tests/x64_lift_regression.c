@@ -1813,6 +1813,30 @@ static void check_failed_register_lift_clears_result_metadata(void) {
            reused_lift.memory_access.displacement == 0 &&
            reused_lift.memory_access.store_value == 0);
     assert(recovered_program.instruction_count == 0 && recovered_program.value_count == 0);
+
+    /* A valid register-only lift after rejection must recover the same objects. */
+    const UsirStatus final_recovery_status = skr_x64_lift_block_limit(
+        mov_rax_imm64, sizeof mov_rax_imm64, UINT64_C(0x140004000),
+        1, &recovered_program, &reused_lift);
+    assert(final_recovery_status == USIR_STATUS_OK);
+    assert(reused_lift.status == USIR_STATUS_OK);
+    assert(reused_lift.end == SKR_X64_LIFT_INPUT_END);
+    assert(reused_lift.bytes_consumed == sizeof mov_rax_imm64);
+    assert(reused_lift.instruction_count == 1);
+    assert(reused_lift.fallthrough_pc == UINT64_C(0x140004000) + sizeof mov_rax_imm64);
+    assert(reused_lift.branch_pc == reused_lift.fallthrough_pc);
+    assert(reused_lift.memory_access.width == 0 &&
+           reused_lift.memory_access.base_register == 0 &&
+           reused_lift.memory_access.index_register == 0 &&
+           reused_lift.memory_access.scale_shift == 0 &&
+           reused_lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
+           !reused_lift.memory_access.is_store &&
+           !reused_lift.memory_access.is_read_modify_write &&
+           !reused_lift.memory_access.is_bit_string &&
+           !reused_lift.memory_access.is_ram_only &&
+           reused_lift.memory_access.displacement == 0 &&
+           reused_lift.memory_access.store_value == 0);
+    assert(recovered_program.instruction_count == 1 && recovered_program.value_count > 0);
     usir_program_free(&recovered_program);
 }
 
