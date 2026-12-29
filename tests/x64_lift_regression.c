@@ -1637,8 +1637,8 @@ static void check_failed_lift_clears_memory_plan(void) {
             assert(lift.status == USIR_STATUS_OUT_OF_MEMORY);
             assert(lift.bytes_consumed == 0 && lift.instruction_count == 0);
             assert(lift.memory_access.width == 0 &&
-                   lift.memory_access.base_register == SKR_X64_NO_ADDRESS_REGISTER &&
-                   lift.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER &&
+                   lift.memory_access.base_register == 0 &&
+                   lift.memory_access.index_register == 0 &&
                    lift.memory_access.scale_shift == 0 &&
                    lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
                    !lift.memory_access.is_store &&
