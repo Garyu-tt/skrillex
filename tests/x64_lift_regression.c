@@ -1150,6 +1150,15 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            !lift.memory_access.is_bit_string && !lift.memory_access.is_ram_only &&
            lift.memory_access.store_value == 0);
     assert(program->instruction_count == 0 && program->value_count == 0);
+    /* The same invalid-budget path must clear a stale memory plan for non-empty input. */
+    lift.memory_access = (SkrX64MemoryAccess){
+        .displacement = -0x2345, .base_register = 15, .index_register = 14,
+        .scale_shift = 2, .width = 8, .is_store = 1, .data_register = 13,
+        .segment = SKR_X64_ADDRESS_FS, .is_read_modify_write = 1,
+        .register_shift = 7, .is_immediate_store = 1, .is_read_only_alu = 1,
+        .load_register_width = 4, .load_sign_extend = 1, .is_bit_string = 1,
+        .is_ram_only = 1, .store_value = UINT64_C(0xfedcba9876543210)
+    };
     /* A non-empty buffer with a zero instruction budget is invalid input too. */
     assert(skr_x64_lift_system_block(gs_override, sizeof gs_override, pc, 0, program, &lift) ==
            USIR_STATUS_INVALID_PROGRAM);
@@ -1159,6 +1168,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            lift.stop_offset == 0 && lift.stop_opcode == 0 &&
            lift.fallthrough_pc == pc && lift.branch_pc == pc);
     assert(program->instruction_count == 0 && program->value_count == 0);
+    assert(lift.memory_access.displacement == 0 &&
+           lift.memory_access.base_register == 0 && lift.memory_access.index_register == 0 &&
+           lift.memory_access.scale_shift == 0 && lift.memory_access.width == 0 &&
+           !lift.memory_access.is_store && !lift.memory_access.data_register &&
+           lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
+           !lift.memory_access.is_read_modify_write && !lift.memory_access.register_shift &&
+           !lift.memory_access.is_immediate_store && !lift.memory_access.is_read_only_alu &&
+           !lift.memory_access.load_register_width && !lift.memory_access.load_sign_extend &&
+           !lift.memory_access.is_bit_string && !lift.memory_access.is_ram_only &&
+           lift.memory_access.store_value == 0);
     /* GS is forbidden at byte zero, so even truncated tails reject immediately. */
     for (size_t length = 1; length < sizeof gs_override; ++length) {
         assert(skr_x64_lift_system_block(gs_override, length, pc, 1, program, &lift) ==
