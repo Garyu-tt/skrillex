@@ -979,6 +979,7 @@ static void check_rejected(UsirProgram *program) {
 
 static void check_system_memory_sar_word(UsirProgram *program) {
     const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint64_t pc = UINT64_C(0x100000000);
     SkrX64LiftResult result;
     for (size_t length = 1; length < sizeof code; ++length) {
         assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
