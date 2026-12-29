@@ -1558,7 +1558,11 @@ static void stateful_narrow_ashr_fixture(void) {
         {UINT16_C(0x7fff), 1, UINT16_C(0x3fff), USIR_STATUS_OK},
         {UINT16_C(0x8000), 15, UINT16_C(0xffff), USIR_STATUS_OK},
         {UINT16_C(0x8001), 0, UINT16_C(0x8001), USIR_STATUS_OK},
-        {UINT16_C(0x8001), 16, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE}
+        {UINT16_C(0x8001), 16, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE},
+        {UINT16_C(0x8001), 17, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE},
+        {UINT16_C(0x8001), 31, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE},
+        {UINT16_C(0x8001), 32, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE},
+        {UINT16_C(0x8001), UINT16_MAX, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE}
     };
     const uint64_t upper = UINT64_C(0xa5cc4321abcd0000);
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; ++index) {
