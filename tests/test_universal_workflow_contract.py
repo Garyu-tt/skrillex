@@ -12,7 +12,7 @@ EXPECTED = {"main", "chat/**", "qa/**", "ci/**"}
 
 
 def branch_filter(section: str) -> set[str]:
-    match = re.search(r"(?m)^\\s+branches:\\s*\\[([^]]*)\\]\\s*$", section)
+    match = re.search(r"(?m)^\s+branches:\s*\[([^]]*)\]\s*$", section)
     if not match:
         raise AssertionError("branch filter must use the reviewed inline list form")
     values = [item.strip().strip(chr(34) + "'") for item in match.group(1).split(",")]
@@ -37,8 +37,8 @@ def top_level_block(text: str, key: str) -> list[str]:
 class UniversalWorkflowContract(unittest.TestCase):
     def test_push_and_pull_request_cover_the_same_integration_branches(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        push = re.search(r"(?ms)^  push:\\n(.*?)(?=^  pull_request:)", text)
-        pull = re.search(r"(?ms)^  pull_request:\\n(.*?)(?=^  workflow_dispatch:)", text)
+        push = re.search(r"(?ms)^  push:\n(.*?)(?=^  pull_request:)", text)
+        pull = re.search(r"(?ms)^  pull_request:\n(.*?)(?=^  workflow_dispatch:)", text)
         self.assertIsNotNone(push, "push trigger section is missing")
         self.assertIsNotNone(pull, "pull_request trigger section is missing")
         self.assertEqual(branch_filter(push.group(1)), EXPECTED)
@@ -48,10 +48,10 @@ class UniversalWorkflowContract(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         for job in ("host-regression:", "aarch64-execution:", "build:"):
             with self.subTest(job=job):
-                self.assertIn("\\n  " + job, text)
+                self.assertIn("\n  " + job, text)
         self.assertRegex(
             text,
-            r"(?m)^    needs:\\s*\\[host-regression,\\s*aarch64-execution\\]\\s*$",
+            r"(?m)^    needs:\s*\[host-regression,\s*aarch64-execution\]\s*$",
         )
 
     def test_manual_dispatch_and_read_only_permissions_remain_available(self):
@@ -62,11 +62,11 @@ class UniversalWorkflowContract(unittest.TestCase):
         self.assertEqual(permissions, ["contents: read"])
 
     def test_duplicate_top_level_sections_are_rejected(self):
-        duplicate = "on:\\n  workflow_dispatch:\\npermissions:\\n  contents: read\\non:\\n  push:\\n"
+        duplicate = "on:\n  workflow_dispatch:\npermissions:\n  contents: read\non:\n  push:\n"
         with self.assertRaisesRegex(AssertionError, "exactly one top-level 'on'"):
             top_level_block(duplicate, "on")
         with self.assertRaisesRegex(AssertionError, "exactly one top-level 'permissions'"):
-            top_level_block("on:\\n  workflow_dispatch:\\npermissions:\\n  contents: read\\npermissions:\\n  contents: write\\n", "permissions")
+            top_level_block("on:\n  workflow_dispatch:\npermissions:\n  contents: read\npermissions:\n  contents: write\n", "permissions")
 
     def test_duplicate_branch_filters_are_rejected(self):
         duplicate = "    branches: [main, chat/**, main]"
