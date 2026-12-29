@@ -58,5 +58,27 @@ class UniversalWorkflowContract(unittest.TestCase):
         self.assertEqual(permissions, ["contents: read"])
 
 
+    def test_nested_decoy_sections_do_not_satisfy_top_level_contract(self):
+        fixture = """on:
+  push:
+    workflow_dispatch:
+permissions:
+  contents: read
+  jobs:
+    permissions:
+      contents: write
+jobs:
+  host-regression:
+"""
+        triggers = top_level_block(fixture, "on")
+        permissions = [line.strip() for line in top_level_block(fixture, "permissions") if line.strip()]
+        self.assertNotIn("    workflow_dispatch:", triggers)
+        self.assertEqual(permissions, ["contents: read", "jobs:", "permissions:", "contents: write"])
+        self.assertNotEqual(permissions, ["contents: read"])
+
+    def test_missing_top_level_section_is_rejected(self):
+        with self.assertRaises(AssertionError):
+            top_level_block("jobs:\\n  permissions:\\n    contents: write\\n", "permissions")
+
 if __name__ == "__main__":
     unittest.main()
