@@ -1626,6 +1626,7 @@ static void check_failed_lift_clears_memory_plan(void) {
     for (size_t capacity = 0; capacity < 128; ++capacity) {
         UsirProgram program;
         SkrX64LiftResult lift;
+        memset(&lift, 0xa5, sizeof lift);
         assert(usir_program_init_borrowed(&program, instructions, 128,
                                           value_types, capacity) == USIR_STATUS_OK);
         const UsirStatus status = skr_x64_lift_system_block(
@@ -1636,9 +1637,19 @@ static void check_failed_lift_clears_memory_plan(void) {
             assert(lift.status == USIR_STATUS_OUT_OF_MEMORY);
             assert(lift.bytes_consumed == 0 && lift.instruction_count == 0);
             assert(lift.memory_access.width == 0 &&
+                   lift.memory_access.base_register == 0 &&
+                   lift.memory_access.index_register == 0 &&
+                   lift.memory_access.scale_shift == 0 &&
                    lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
                    !lift.memory_access.is_store &&
+                   !lift.memory_access.data_register &&
                    !lift.memory_access.is_read_modify_write &&
+                   !lift.memory_access.register_shift &&
+                   !lift.memory_access.is_immediate_store &&
+                   !lift.memory_access.is_read_only_alu &&
+                   !lift.memory_access.load_register_width &&
+                   !lift.memory_access.load_sign_extend &&
+                   !lift.memory_access.is_bit_string &&
                    !lift.memory_access.is_ram_only &&
                    lift.memory_access.displacement == 0 &&
                    lift.memory_access.store_value == 0);
