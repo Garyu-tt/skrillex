@@ -4697,6 +4697,34 @@ static int peep_load(Peep *p, const uint8_t *code, size_t words) {
     return 1;
 }
 
+/* Where each word goes once the NOPs are out; moved[at] of a dropped word is
+ * that of the next one kept. With `align`, a branch target that nothing falls
+ * into starts a 16-byte quadword, as Cortex-A57 fetches it: the filler is never
+ * executed. An unlinked `b .+4` must stay next to its target, so no filler goes
+ * between a branch and the word it names. */
+static size_t peep_place(const Peep *p, const uint8_t *code, uint16_t *moved, int align) {
+    const size_t words = p->words;
+    size_t kept = 0, dropped = 0, last = SIZE_MAX;
+    int label = 0;
+    for (size_t at = 0; at < words; ++at) {
+        label |= p->label[at];
+        if (p->w[at] == PEEP_NOP) {
+            ++dropped;
+            continue;
+        }
+        if (align && label && last != SIZE_MAX && !p->i[last].falls &&
+            !(p->i[last].branch && p->target[last] > last && p->target[last] <= at))
+            while (((uintptr_t)code / 4 + kept) % 4u) ++kept;
+        for (size_t back = 0; back <= dropped; ++back) moved[at - back] = (uint16_t)kept;
+        ++kept;
+        dropped = 0;
+        label = 0;
+        last = at;
+    }
+    for (size_t back = 0; back <= dropped; ++back) moved[words - back] = (uint16_t)kept;
+    return kept;
+}
+
 size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     const size_t words = size / 4;
     if (!words || words > PEEP_MAX) return size;
@@ -4713,12 +4741,16 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     peep_dead(p);
     if (p->vectors) peep_vectors(p);
     uint16_t moved[PEEP_MAX + 1];
-    size_t kept = 0;
-    for (size_t at = 0; at < words; ++at) {
-        moved[at] = (uint16_t)kept;
-        kept += p->w[at] != PEEP_NOP;
+#if defined(SKR_AARCH64_ALIGN_TARGETS)
+    size_t kept = peep_place(p, code, moved, 1);
+    if (kept > words) kept = peep_place(p, code, moved, 0); /* the code only shrinks */
+    for (size_t at = 0; at < kept; ++at) {
+        const uint32_t nop = PEEP_NOP;
+        memcpy(code + at * 4, &nop, 4);
     }
-    moved[words] = (uint16_t)kept;
+#else
+    const size_t kept = peep_place(p, code, moved, 0);
+#endif
     for (size_t at = 0; at < words; ++at) {
         uint32_t w = p->w[at];
         if (w == PEEP_NOP) continue;
