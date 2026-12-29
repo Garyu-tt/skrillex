@@ -3200,12 +3200,12 @@ static void verify_system_register_shr_word_immediate(SkrX64RunMode mode) {
     }
 }
 
-/* Memory word SHR is not yet implemented; reject all memory ModR/M forms. */
+/* Qualified System-mode memory SARW is tested separately from other memory shifts. */
 #if defined(__x86_64__)
 static uint64_t native_sarw_oracle(uint16_t input, uint16_t *output) {
     uint16_t value = input;
     uint64_t flags = 0;
-    __asm__ volatile("sarw $1, %w0\\n\\tpushfq\\n\\tpopq %1"
+    __asm__ volatile("sarw $1, %w0\n\\tpushfq\n\\tpopq %1"
                      : "+r"(value), "=r"(flags) : : "cc", "memory");
     *output = value;
     return flags & UINT64_C(0x8c5);
@@ -3252,7 +3252,7 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
             &fixture.machine, &fixture.config, &config, CODE_VA,
             sizeof code, &state, 1, mode, &result);
         if (run_status != SKR_X64_RUN_BUDGET_EXHAUSTED)
-            fprintf(stderr, "SARW status=%d ir=%d native=%d mmu=%d memory=%d address=%llx width=%u opcode=%02x instructions=%zu native_blocks=%zu\\n",
+            fprintf(stderr, "SARW status=%d ir=%d native=%d mmu=%d memory=%d address=%llx width=%u opcode=%02x instructions=%zu native_blocks=%zu\n",
                     run_status, result.ir_status, result.native_status, result.mmu_status,
                     result.memory_status, (unsigned long long)result.memory_address,
                     result.memory_width, result.stop_opcode, result.instructions,
