@@ -977,6 +977,28 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_memory_sar_word(UsirProgram *program) {
+    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    SkrX64LiftResult result;
+    for (size_t length = 1; length < sizeof code; ++length) {
+        assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count &&
+               !program->instruction_count);
+    }
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    assert(result.fallthrough_pc == pc + sizeof code);
+    assert(result.memory_access.width == 2 && result.memory_access.is_store &&
+           result.memory_access.is_read_modify_write && result.memory_access.is_ram_only &&
+           result.memory_access.is_shift && result.memory_access.segment == SKR_X64_ADDRESS_FLAT);
+    assert(result.memory_access.base_register == 12 &&
+           result.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           result.memory_access.displacement == 0x1c);
+}
+
 int main(void) {
     UsirProgram program;
     usir_program_init(&program);
@@ -995,6 +1017,7 @@ int main(void) {
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
     check_system_instruction_decode(&program);
+    check_system_memory_sar_word(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
     check_pop_decode(&program);
