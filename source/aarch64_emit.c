@@ -950,6 +950,40 @@ static int constant_below(const UsirProgram *program, size_t use, UsirValue valu
 }
 #endif
 
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+/* Whether `value` as instruction `use` sees it is always below `bound`: a
+ * constant, something masked by one, or a choice between two such. x86 masks a
+ * count in CL, so the shifts it lifts to are all of these. */
+static int value_below(const UsirProgram *program, size_t use, UsirValue value,
+                       uint64_t bound, unsigned depth) {
+    while (use--) {
+        const UsirInstruction *definition = &program->instructions[use];
+        if (definition->result != value) continue;
+        if (definition->opcode == USIR_OP_CONSTANT) return definition->immediate < bound;
+        if (definition->opcode == USIR_OP_IAND)
+            return constant_below(program, use, definition->inputs[0], bound) ||
+                   constant_below(program, use, definition->inputs[1], bound);
+        if (definition->opcode == USIR_OP_SELECT && depth)
+            return value_below(program, use, definition->inputs[1], bound, depth - 1u) &&
+                   value_below(program, use, definition->inputs[2], bound, depth - 1u);
+        return 0;
+    }
+    return 0;
+}
+#endif
+
+/* Whether the shift at `index` needs no check of its count. */
+static int shift_bounded(const UsirProgram *program, size_t index) {
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+    const UsirInstruction *instruction = &program->instructions[index];
+    return value_below(program, index, instruction->inputs[1], instruction->type.bits, 2);
+#else
+    (void)program;
+    (void)index;
+    return 0;
+#endif
+}
+
 /* The count of a shift by a constant in range, or -1: it needs no check and
  * fits in the shift instruction itself. */
 static int shift_immediate(const UsirProgram *program, size_t index) {
@@ -1231,10 +1265,13 @@ static SkrAarch64EmitStatus preflight_machine(
             if (!machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(result, index, opcode,
                                                 "stateful shift requires i8/i16/i32/i64");
-            emitted = (shift_immediate(program, index) < 0 ? 7 : 3) +
+        {
+            const int checked = !shift_bounded(program, index);
+            emitted = (shift_immediate(program, index) >= 0 ? 3 : checked ? 7 : 4) +
                       (instruction->type.bits < 32 ? 1 + (opcode == USIR_OP_ASHR) : 0);
-            plan->has_undefined_exit = 1;
+            if (checked) plan->has_undefined_exit = 1;
             break;
+        }
         case USIR_OP_GET_FLAG:
             if (!machine_i1(instruction->type))
                 return unsupported_machine_type(
@@ -2123,13 +2160,15 @@ static void emit_flag_value(uint8_t *output, size_t *offset, const UsirProgram *
 
 static void emit_machine_shift(uint8_t *output, size_t *offset,
                                const UsirInstruction *instruction, const MachinePlan *plan,
-                               int immediate) {
+                               int immediate, int checked) {
     const unsigned bits = instruction->type.bits;
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     if (immediate < 0) {
         emit_spill_load(output, offset, 10, instruction->inputs[1]);
-        emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
-        emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+        if (checked) {
+            emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
+            emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+        }
     }
     /* Narrow USIR spills are zero extended. ASRV needs the sign of the
      * narrow operand in bit 31. Keep the resulting spill canonical. */
@@ -3773,9 +3812,8 @@ static void classify_failure(const UsirProgram *program, const MachinePlan *plan
         case USIR_OP_LSHR:
         case USIR_OP_ASHR:
 #if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
-            /* A constant count in range never takes the error path. */
-            if (constant_below(program, index, instruction->inputs[1], instruction->type.bits))
-                break;
+            /* A count that cannot be out of range never takes the error path. */
+            if (shift_bounded(program, index)) break;
 #endif
             return; /* An out-of-range count is an error path. */
         default:
@@ -4891,7 +4929,8 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_LSHR:
         case USIR_OP_ASHR:
             emit_machine_shift(output, &offset, instruction, &plan,
-                               shift_immediate(program, index));
+                               shift_immediate(program, index),
+                               !shift_bounded(program, index));
             break;
         case USIR_OP_ICMP_EQ:
         case USIR_OP_ICMP_ULT:
