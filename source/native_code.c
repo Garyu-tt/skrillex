@@ -72,7 +72,10 @@ void skr_aarch64_materialize_flags(UsirMachine *machine) {
     const uint64_t result = (operation == USIR_LAZY_ADD ? a + b
                              : operation == USIR_LAZY_SUB ? a - b : a) & mask;
     const uint64_t sign = width - 1u;
-    uint64_t flags = (uint64_t)!__builtin_parity((unsigned)(result & 255u)) << USIR_FLAG_PARITY |
+    /* Worked out here: __builtin_parity is a call into libgcc, and the call is
+     * what made this save ten registers. */
+    const unsigned nibbles = (unsigned)((result ^ result >> 4) & 15u);
+    uint64_t flags = (uint64_t)(~0x6996u >> nibbles & 1u) << USIR_FLAG_PARITY |
                      (uint64_t)!result << USIR_FLAG_ZERO |
                      (result >> sign & 1u) << USIR_FLAG_SIGN;
     uint64_t written = UINT64_C(1) << USIR_FLAG_CARRY | UINT64_C(1) << USIR_FLAG_PARITY |
