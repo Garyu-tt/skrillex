@@ -3201,6 +3201,17 @@ static void verify_system_register_shr_word_immediate(SkrX64RunMode mode) {
 }
 
 /* Memory word SHR is not yet implemented; reject all memory ModR/M forms. */
+#if defined(__x86_64__)
+static uint64_t native_sarw_oracle(uint16_t input, uint16_t *output) {
+    uint16_t value = input;
+    uint64_t flags = 0;
+    __asm__ volatile("sarw $1, %w0\\n\\tpushfq\\n\\tpopq %1"
+                     : "+r"(value), "=r"(flags) : : "cc", "memory");
+    *output = value;
+    return flags & UINT64_C(0x8c5);
+}
+#endif
+
 static void verify_system_memory_sar_word(SkrX64RunMode mode) {
     const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED |
@@ -3262,7 +3273,14 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
         if (!(parity & 1u)) expected_flags |= UINT64_C(1) << 2; /* PF */
         if (!cases[sample].output) expected_flags |= UINT64_C(1) << 6; /* ZF */
         if (cases[sample].output & 0x8000u) expected_flags |= UINT64_C(1) << 7; /* SF */
+        const uint64_t expected_arithmetic = expected_flags & UINT64_C(0x8c5);
+        assert((state.rflags & UINT64_C(0x8c5)) == expected_arithmetic);
         assert(state.rflags == expected_flags && state.defined_flags == defined);
+#if defined(__x86_64__)
+        uint16_t oracle_result = 0;
+        assert(native_sarw_oracle(cases[sample].input, &oracle_result) == expected_arithmetic);
+        assert(oracle_result == cases[sample].output);
+#endif
         assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
     }
