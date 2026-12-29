@@ -1780,7 +1780,39 @@ static void check_failed_register_lift_clears_result_metadata(void) {
     assert(!reused_lift.memory_access.load_sign_extend);
     assert(!reused_lift.memory_access.is_bit_string);
     assert(reused_lift.memory_access.store_value == 0);
-    assert(recovered_program.instruction_count == 1);
+    assert(recovered_program.instruction_count == 1 && recovered_program.value_count > 0);
+
+    /* A later invalid call must clear the populated memory result and the
+       previously emitted program when the same caller-owned objects are reused. */
+    const UsirStatus invalid_reuse_status = skr_x64_lift_system_block(
+        recovered_sarw, sizeof recovered_sarw, UINT64_C(0x140003000),
+        0, &recovered_program, &reused_lift);
+    assert(invalid_reuse_status == USIR_STATUS_INVALID_PROGRAM);
+    assert(reused_lift.status == USIR_STATUS_INVALID_PROGRAM);
+    assert(reused_lift.end == SKR_X64_LIFT_INPUT_END);
+    assert(reused_lift.bytes_consumed == 0 && reused_lift.instruction_count == 0);
+    assert(reused_lift.stop_offset == 0 && reused_lift.stop_opcode == 0);
+    assert(!reused_lift.needs_more);
+    assert(reused_lift.fallthrough_pc == UINT64_C(0x140003000));
+    assert(reused_lift.branch_pc == UINT64_C(0x140003000));
+    assert(reused_lift.memory_access.width == 0 &&
+           reused_lift.memory_access.base_register == 0 &&
+           reused_lift.memory_access.index_register == 0 &&
+           reused_lift.memory_access.scale_shift == 0 &&
+           reused_lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
+           !reused_lift.memory_access.is_store &&
+           !reused_lift.memory_access.data_register &&
+           !reused_lift.memory_access.is_read_modify_write &&
+           !reused_lift.memory_access.register_shift &&
+           !reused_lift.memory_access.is_immediate_store &&
+           !reused_lift.memory_access.is_read_only_alu &&
+           !reused_lift.memory_access.load_register_width &&
+           !reused_lift.memory_access.load_sign_extend &&
+           !reused_lift.memory_access.is_bit_string &&
+           !reused_lift.memory_access.is_ram_only &&
+           reused_lift.memory_access.displacement == 0 &&
+           reused_lift.memory_access.store_value == 0);
+    assert(recovered_program.instruction_count == 0 && recovered_program.value_count == 0);
     usir_program_free(&recovered_program);
 }
 
