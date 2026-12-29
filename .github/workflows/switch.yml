@@ -2,9 +2,9 @@
 name: Skrillex Universal
 on:
   push:
-    branches: [main, 'chat/**', 'qa/**']
+    branches: [main, 'chat/**', 'qa/**', 'ci/**']
   pull_request:
-    branches: [main, 'chat/**', 'qa/**']
+    branches: [main, 'chat/**', 'qa/**', 'ci/**']
   workflow_dispatch:
 permissions:
   contents: read
