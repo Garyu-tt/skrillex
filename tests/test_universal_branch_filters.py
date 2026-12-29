@@ -8,13 +8,13 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "swit
 
 
 def branch_filter(source: str, event: str) -> set[str]:
-    match = re.search(
-        rf"(?m)^  {re.escape(event)}:\n    branches: \[([^\]]*)\]$",
+    matches = list(re.finditer(
+        rf"(?m)^  {re.escape(event)}:\\n    branches: \\[([^\\]]*)\\]$",
         source,
-    )
-    if match is None:
-        raise AssertionError(f"missing {event}.branches inline list")
-    values = [part.strip().strip("'\"") for part in match.group(1).split(",")]
+    ))
+    if len(matches) != 1:
+        raise AssertionError(f"expected exactly one top-level {event}.branches inline list")
+    values = [part.strip().strip("'\\\"") for part in matches[0].group(1).split(",")]
     if any(not value for value in values):
         raise AssertionError(f"{event}.branches contains an empty entry")
     if len(values) != len(set(values)):
@@ -26,6 +26,23 @@ class UniversalBranchFilterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_nested_event_decoy_does_not_satisfy_top_level_filter(self):
+        source = (
+            "  push:\\n    branches: [main]\\n"
+            "  jobs:\\n    verify:\\n      steps: []\\n"
+            "    pull_request:\\n      branches: [main, 'chat/**']\\n"
+        )
+        with self.assertRaisesRegex(AssertionError, "exactly one top-level"):
+            branch_filter(source, "pull_request")
+
+    def test_duplicate_top_level_event_is_rejected(self):
+        source = (
+            "  push:\\n    branches: [main]\\n"
+            "  push:\\n    branches: ['chat/**']\\n"
+        )
+        with self.assertRaisesRegex(AssertionError, "exactly one top-level"):
+            branch_filter(source, "push")
 
     def test_push_runs_for_supported_working_branches(self):
         self.assertTrue(
