@@ -1684,6 +1684,7 @@ static void check_failed_register_lift_clears_result_metadata(void) {
         if (status == USIR_STATUS_OUT_OF_MEMORY) {
             observed_out_of_memory = 1;
             assert(lift.status == USIR_STATUS_OUT_OF_MEMORY);
+            assert(lift.end == SKR_X64_LIFT_INPUT_END);
             assert(lift.bytes_consumed == 0 && lift.instruction_count == 0);
             assert(lift.stop_offset == 0 && lift.stop_opcode == 0 && !lift.needs_more);
             assert(lift.fallthrough_pc == 0 && lift.branch_pc == 0);
