@@ -691,10 +691,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         const unsigned operation = (modrm & 0xf8u);
-        const unsigned group = (modrm >> 3) & 7u;
-        const int word_sar_memory = system_mode && !locked && decoded.width == 16 &&
-                                    opcode == 0xd1 && (modrm >> 6) != 3u &&
-                                    group == 7u && segment == SKR_X64_ADDRESS_FLAT;
+        const int sarw_candidate = system_mode && !locked && decoded.width == 16 &&
+                                   opcode == 0xd1 && segment == SKR_X64_ADDRESS_FLAT &&
+                                   rex == 0x41u && modrm == 0x7cu;
+        if (sarw_candidate && position == size) return DECODE_INCOMPLETE;
+        const int word_sar_memory = sarw_candidate && code[position] == 0x24u;
         if ((modrm >> 6) != 3u && !word_sar_memory) return DECODE_UNSUPPORTED;
         decoded.destination = (modrm & 7u) | rm_extension;
         if ((opcode == 0xc1 || (system_mode && opcode == 0xd1 && decoded.width == 64)) &&
