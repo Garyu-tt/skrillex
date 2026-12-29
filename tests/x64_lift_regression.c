@@ -1636,6 +1636,10 @@ static void check_failed_lift_clears_memory_plan(void) {
             observed_post_memory_emission_failure = 1;
             assert(lift.status == USIR_STATUS_OUT_OF_MEMORY);
             assert(lift.bytes_consumed == 0 && lift.instruction_count == 0);
+            assert(lift.stop_offset == 0 && lift.stop_opcode == sarw[0] &&
+                   !lift.needs_more);
+            assert(lift.fallthrough_pc == UINT64_C(0x140000006) &&
+                   lift.branch_pc == UINT64_C(0x140000006));
             assert(lift.memory_access.width == 0 &&
                    lift.memory_access.base_register == 0 &&
                    lift.memory_access.index_register == 0 &&
