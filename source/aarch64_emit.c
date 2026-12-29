@@ -455,8 +455,6 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->has_undefined_exit = 1;
             break;
         }
-            plan->has_undefined_exit = 1;
-            break;
         case USIR_OP_GET_FLAG:
             if (!machine_i1(instruction->type))
                 return unsupported_machine_type(
