@@ -1701,8 +1701,12 @@ static void check_failed_register_lift_clears_result_metadata(void) {
             assert(status == USIR_STATUS_OK);
             assert(lift.status == USIR_STATUS_OK);
             assert(lift.instruction_count == 1 && lift.bytes_consumed == sizeof mov_rax_imm64);
-            assert(program.instruction_count == 1 && program.value_count > 0);
-            assert(lift.stop_offset == sizeof mov_rax_imm64 && !lift.needs_more);
+            assert(program.instruction_count == 2 && program.value_count > 0);
+            assert(lift.end == SKR_X64_LIFT_INPUT_END);
+            assert(lift.stop_offset == sizeof mov_rax_imm64 && lift.stop_opcode == 0 &&
+                   !lift.needs_more);
+            assert(lift.fallthrough_pc == UINT64_C(0x14000100a) &&
+                   lift.branch_pc == UINT64_C(0x14000100a));
         }
         usir_program_free(&program);
     }
