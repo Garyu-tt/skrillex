@@ -1669,7 +1669,9 @@ static void check_failed_register_lift_clears_result_metadata(void) {
     };
     UsirInstruction instructions[32];
     UsirType value_types[32];
+    SkrX64LiftResult reused_lift;
     int observed_out_of_memory = 0;
+    int captured_failed_result = 0;
 
     /* Sweep capacities through immediate emission and final dispatch. */
     for (size_t capacity = 0; capacity < 32; ++capacity) {
@@ -1683,6 +1685,8 @@ static void check_failed_register_lift_clears_result_metadata(void) {
             1, &program, &lift);
         if (status == USIR_STATUS_OUT_OF_MEMORY) {
             observed_out_of_memory = 1;
+            reused_lift = lift;
+            captured_failed_result = 1;
             assert(lift.status == USIR_STATUS_OUT_OF_MEMORY);
             assert(lift.end == SKR_X64_LIFT_INPUT_END);
             assert(lift.bytes_consumed == 0 && lift.instruction_count == 0);
@@ -1709,7 +1713,27 @@ static void check_failed_register_lift_clears_result_metadata(void) {
         }
         usir_program_free(&program);
     }
-    assert(observed_out_of_memory);
+    assert(observed_out_of_memory && captured_failed_result);
+
+    /* Reuse the same result object after OOM: the next successful lift must
+       replace every diagnostic field rather than inherit failure metadata. */
+    UsirProgram recovered_program;
+    usir_program_init(&recovered_program);
+    const UsirStatus recovered_status = skr_x64_lift_block_limit(
+        mov_rax_imm64, sizeof mov_rax_imm64, UINT64_C(0x140001000),
+        1, &recovered_program, &reused_lift);
+    assert(recovered_status == USIR_STATUS_OK);
+    assert(reused_lift.status == USIR_STATUS_OK);
+    assert(reused_lift.end == SKR_X64_LIFT_INPUT_END);
+    assert(reused_lift.bytes_consumed == sizeof mov_rax_imm64);
+    assert(reused_lift.instruction_count == 1);
+    assert(reused_lift.stop_offset == sizeof mov_rax_imm64);
+    assert(reused_lift.stop_opcode == 0 && !reused_lift.needs_more);
+    assert(reused_lift.fallthrough_pc == UINT64_C(0x140001000) + sizeof mov_rax_imm64);
+    assert(reused_lift.branch_pc == reused_lift.fallthrough_pc);
+    assert(reused_lift.memory_access.width == 0);
+    assert(recovered_program.instruction_count != 0);
+    usir_program_free(&recovered_program);
 }
 
 int main(void) {
