@@ -3259,7 +3259,7 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
     }
 
-    /* A word straddling two RAM pages is staged as one RMW transaction. */
+    /* The qualified instruction rejects a cross-page operand before any A/D update. */
     const uint64_t cross = DATA_VA + PAGE - 1;
     put_entry(&fixture, 3, DATA_VA, leaf0);
     put_entry(&fixture, 3, DATA_VA + PAGE,
@@ -3273,25 +3273,27 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
         .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5),
         .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
     };
+    const SkrX64SystemState cross_before = cross_state;
     SkrX64RunResult cross_result;
     assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                               sizeof code, &cross_state, 1, mode, &cross_result) ==
-           SKR_X64_RUN_BUDGET_EXHAUSTED);
-    assert(cross_result.instructions == 1 && cross_result.memory_address == cross &&
-           cross_result.memory_width == 2 && cross_state.rip == CODE_VA + sizeof code);
-    assert(fixture.data[0][PAGE - 2] == 0xa5 && fixture.data[0][PAGE - 1] == 0x00 &&
-           fixture.data[1][0] == 0xc0 && fixture.data[1][1] == 0x5a);
-    assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
-    assert(leaf_ad(&fixture, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
+           SKR_X64_RUN_MEMORY_FAULT);
+    assert(!cross_result.instructions && cross_result.memory_status == SKR_MACHINE_RANGE &&
+           cross_result.memory_address == cross && cross_result.memory_width == 2 &&
+           cross_state.rip == CODE_VA);
+    assert(fixture.data[0][PAGE - 2] == 0xa5 && fixture.data[0][PAGE - 1] == 0x01 &&
+           fixture.data[1][0] == 0x80 && fixture.data[1][1] == 0x5a);
+    assert(leaf_ad(&fixture, DATA_VA) == 0 && leaf_ad(&fixture, DATA_VA + PAGE) == 0);
+    assert(!memcmp(cross_state.registers, cross_before.registers, sizeof cross_state.registers));
+    assert(cross_state.rflags == cross_before.rflags &&
+           cross_state.defined_flags == cross_before.defined_flags);
 
-    /* A denied second-page write must leave both bytes and A/D state untouched; retry succeeds. */
-    fixture.data[0][PAGE - 1] = 0x01;
-    fixture.data[1][0] = 0x80;
-    put_entry(&fixture, 3, DATA_VA, leaf0);
-    const uint64_t read_only1 = DATA_PA1 | PTE_PRESENT | PTE_USER | PTE_NX;
-    put_entry(&fixture, 3, DATA_VA + PAGE, read_only1);
+    /* Write protection faults before mutation; making the same page writable permits retry. */
+    fixture.data[0][slot] = 0x01;
+    fixture.data[0][slot + 1] = 0x80;
+    put_entry(&fixture, 3, DATA_VA, leaf0 & ~PTE_WRITE);
     SkrX64SystemState retry_state = {
-        .registers = {[4] = DATA_VA + PAGE, [12] = cross - 0x1c},
+        .registers = {[4] = DATA_VA + PAGE, [12] = target - 0x1c},
         .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5),
         .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
     };
@@ -3301,19 +3303,19 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
                               sizeof code, &retry_state, 1, mode, &fault_result) ==
            SKR_X64_RUN_INTERRUPT_FAULT);
     assert(!fault_result.instructions && fault_result.mmu_status == SKR_X64_MMU_PAGE_FAULT &&
-           retry_state.rip == CODE_VA && retry_state.cr2 == DATA_VA + PAGE);
-    assert(fixture.data[0][PAGE - 1] == 0x01 && fixture.data[1][0] == 0x80);
-    assert(leaf_ad(&fixture, DATA_VA) == 0 && leaf_ad(&fixture, DATA_VA + PAGE) == 0);
+           retry_state.rip == CODE_VA && retry_state.cr2 == target);
+    assert(fixture.data[0][slot] == 0x01 && fixture.data[0][slot + 1] == 0x80);
+    assert(leaf_ad(&fixture, DATA_VA) == 0);
     assert(!memcmp(retry_state.registers, retry_before.registers, sizeof retry_state.registers));
     assert(retry_state.rflags == retry_before.rflags &&
            retry_state.defined_flags == retry_before.defined_flags);
-    put_entry(&fixture, 3, DATA_VA + PAGE,
-              DATA_PA1 | PTE_PRESENT | PTE_USER | PTE_WRITE | PTE_NX);
+    put_entry(&fixture, 3, DATA_VA, leaf0);
     assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                               sizeof code, &retry_state, 1, mode, &cross_result) ==
            SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(cross_result.instructions == 1 && retry_state.rip == CODE_VA + sizeof code);
-    assert(fixture.data[0][PAGE - 1] == 0x00 && fixture.data[1][0] == 0xc0);
+    assert(fixture.data[0][slot] == 0x00 && fixture.data[0][slot + 1] == 0xc0);
+    assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
 
     unsigned mmio_calls = 0;
     assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
