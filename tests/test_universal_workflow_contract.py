@@ -15,7 +15,7 @@ def branch_filter(section: str) -> set[str]:
     match = re.search(r"(?m)^\s+branches:\s*\[([^]]*)\]\s*$", section)
     if not match:
         raise AssertionError("branch filter must use the reviewed inline list form")
-    return {item.strip().strip("\\"'") for item in match.group(1).split(",")}
+    return {item.strip().strip(chr(34) + "'") for item in match.group(1).split(",")}
 
 
 def top_level_block(text: str, key: str) -> list[str]:
