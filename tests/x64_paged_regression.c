@@ -3207,8 +3207,9 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
                            SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x400);
     const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF;
     const struct { uint16_t input, output; } cases[] = {
-        {0x8001, 0xc000}, {0x0001, 0x0000}, {0xffff, 0xffff},
-        {0x7fff, 0x3fff}, {0x8000, 0xc000}, {0x0000, 0x0000}
+        {0x0000, 0x0000}, {0x0001, 0x0000}, {0x8001, 0xc000},
+        {0x8000, 0xc000}, {0xffff, 0xffff}, {0x7fff, 0x3fff},
+        {0x0002, 0x0001}
     };
     Fixture fixture;
     init_fixture(&fixture);
