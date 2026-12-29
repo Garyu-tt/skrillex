@@ -1528,6 +1528,68 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+
+static void stateful_narrow_ashr_fixture(void) {
+    const UsirType i16 = usir_type_integer(16);
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+                                      i16, NULL, 0, 0, 0);
+    UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+                                      i16, NULL, 0, 0, 1);
+    assert(input && count);
+    UsirValue shifted = binary(&program, USIR_OP_ASHR, i16, input, count);
+    assert(shifted);
+    assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE,
+                            &shifted, 1, 0, 2) == USIR_STATUS_OK);
+    dispatch_to(&program, UINT32_C(0x2000));
+    assert(usir_validate(&program, NULL, 0) == USIR_STATUS_OK);
+
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+    const uint32_t sign_extend_i16 = UINT32_C(0x13003d29);
+    expect_word_sequence(code, code_size, &sign_extend_i16, 1);
+#if defined(__aarch64__) && defined(__linux__)
+    ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+    const struct { uint16_t input, count, expected; UsirStatus status; } cases[] = {
+        {UINT16_C(0x8001), 1, UINT16_C(0xc000), USIR_STATUS_OK},
+        {UINT16_C(0xffff), 1, UINT16_C(0xffff), USIR_STATUS_OK},
+        {UINT16_C(0x7fff), 1, UINT16_C(0x3fff), USIR_STATUS_OK},
+        {UINT16_C(0x8000), 15, UINT16_C(0xffff), USIR_STATUS_OK},
+        {UINT16_C(0x8001), 0, UINT16_C(0x8001), USIR_STATUS_OK},
+        {UINT16_C(0x8001), 16, UINT16_C(0x5a5a), USIR_STATUS_UNDEFINED_VALUE}
+    };
+    const uint64_t upper = UINT64_C(0xa5cc4321abcd0000);
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; ++index) {
+        UsirMachine reference = {
+            .registers = {upper | cases[index].input,
+                          UINT64_C(0x1122334455660000) | cases[index].count,
+                          UINT64_C(0x8877665544335a5a)},
+            .flags = 0x65, .defined_flags = 0x6f
+        };
+#if defined(__aarch64__) && defined(__linux__)
+        UsirMachine generated = reference;
+#endif
+        const UsirStatus status = usir_execute(&program, &reference, NULL);
+        assert(status == cases[index].status);
+        const uint16_t expected = cases[index].status == USIR_STATUS_OK
+                                      ? cases[index].expected : UINT16_C(0x5a5a);
+        assert(reference.registers[2] ==
+               (UINT64_C(0x8877665544330000) | expected));
+        assert(reference.flags == 0x65 && reference.defined_flags == 0x6f);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(executable.function(&generated) == status);
+        assert_machine_equal(&generated, &reference);
+#endif
+    }
+#if defined(__aarch64__) && defined(__linux__)
+    release_generated_machine(&executable);
+#endif
+    free(code);
+    usir_program_free(&program);
+}
+
 int main(void) {
     scalar_i32_fixture();
     scalar_i64_fixture();
@@ -1540,6 +1602,7 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
+    stateful_narrow_ashr_fixture();
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();
