@@ -1109,6 +1109,11 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && !lift.needs_more &&
            !lift.instruction_count && !lift.bytes_consumed &&
            lift.stop_offset == 0 && lift.stop_opcode == 0x65);
+    /* With no byte available, the decoder cannot identify the GS prefix yet. */
+    assert(skr_x64_lift_system_block(gs_override, 0, pc, 1, program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
+    assert(program->instruction_count == 0 && program->value_count == 0);
     /* GS is forbidden at byte zero, so even truncated tails reject immediately. */
     for (size_t length = 1; length < sizeof gs_override; ++length) {
         assert(skr_x64_lift_system_block(gs_override, length, pc, 1, program, &lift) ==
