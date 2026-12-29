@@ -1989,6 +1989,11 @@ emit_failed:
     usir_program_reset(program);
     result->bytes_consumed = 0;
     result->instruction_count = 0;
+    result->stop_offset = 0;
+    result->stop_opcode = 0;
+    result->needs_more = 0;
+    result->fallthrough_pc = 0;
+    result->branch_pc = 0;
     result->memory_access = (SkrX64MemoryAccess){0};
     return result->status;
 }
