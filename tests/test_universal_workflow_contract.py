@@ -78,7 +78,7 @@ jobs:
 
     def test_missing_top_level_section_is_rejected(self):
         with self.assertRaises(AssertionError):
-            top_level_block("jobs:\\n  permissions:\\n    contents: write\\n", "permissions")
+            top_level_block("jobs:\n  permissions:\n    contents: write\n", "permissions")
 
 if __name__ == "__main__":
     unittest.main()
