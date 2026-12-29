@@ -49,6 +49,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t data_register;
     uint8_t segment;
     uint8_t is_read_modify_write; /* Reads the RAM operand before its staged store. */
+    uint8_t is_shift; /* Isolated fixed-count memory shift; RAM-only staged RMW. */
     uint8_t register_shift; /* Eight for AH, CH, DH or BH. */
     uint8_t is_immediate_store;
     uint8_t is_read_only_alu; /* The ALU instruction consumes a checked RAM read. */
