@@ -3205,7 +3205,7 @@ static void verify_system_register_shr_word_immediate(SkrX64RunMode mode) {
 static uint64_t native_sarw_oracle(uint16_t input, uint16_t *output) {
     uint16_t value = input;
     uint64_t flags = 0;
-    __asm__ volatile("sarw $1, %w0\n\\tpushfq\n\\tpopq %1"
+    __asm__ volatile("sarw $1, %w0\n\tpushfq\n\tpopq %1"
                      : "+r"(value), "=r"(flags) : : "cc", "memory");
     *output = value;
     return flags & UINT64_C(0x8c5);
