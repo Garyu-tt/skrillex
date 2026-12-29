@@ -29,13 +29,13 @@ class UniversalBranchFilterTests(unittest.TestCase):
 
     def test_push_runs_for_supported_working_branches(self):
         self.assertTrue(
-            {"main", "fix/linux-*", "chat/**", "qa/**"}
+            {"main", "fix/linux-*", "chat/**", "qa/**", "ci/**"}
             <= branch_filter(self.source, "push")
         )
 
     def test_pull_request_runs_for_stacked_target_branches(self):
         self.assertTrue(
-            {"main", "fix/linux-*", "chat/**", "qa/**", "codex/**", "mirbi/**"}
+            {"main", "fix/linux-*", "chat/**", "qa/**", "codex/**", "mirbi/**", "ci/**"}
             <= branch_filter(self.source, "pull_request")
         )
 
