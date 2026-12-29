@@ -15,7 +15,10 @@ def branch_filter(section: str) -> set[str]:
     match = re.search(r"(?m)^\s+branches:\s*\[([^]]*)\]\s*$", section)
     if not match:
         raise AssertionError("branch filter must use the reviewed inline list form")
-    return {item.strip().strip(chr(34) + "'") for item in match.group(1).split(",")}
+    values = [item.strip().strip(chr(34) + "'") for item in match.group(1).split(",")]
+    if len(values) != len(set(values)):
+        raise AssertionError("branch filter contains duplicate entries")
+    return set(values)
 
 
 def top_level_block(text: str, key: str) -> list[str]:
@@ -64,6 +67,11 @@ class UniversalWorkflowContract(unittest.TestCase):
             top_level_block(duplicate, "on")
         with self.assertRaisesRegex(AssertionError, "exactly one top-level 'permissions'"):
             top_level_block("on:\n  workflow_dispatch:\npermissions:\n  contents: read\npermissions:\n  contents: write\n", "permissions")
+
+    def test_duplicate_branch_filters_are_rejected(self):
+        duplicate = "    branches: [main, chat/**, main]"
+        with self.assertRaisesRegex(AssertionError, "duplicate entries"):
+            branch_filter(duplicate)
 
 
 if __name__ == "__main__":
