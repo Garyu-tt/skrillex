@@ -18,6 +18,18 @@ def branch_filter(section: str) -> set[str]:
     return {item.strip().strip("\"'") for item in match.group(1).split(",")}
 
 
+def top_level_block(text: str, key: str) -> list[str]:
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line == f"{key}:"), None)
+    if start is None:
+        raise AssertionError(f"top-level {key!r} section is missing")
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i] and not lines[i][0].isspace()),
+        len(lines),
+    )
+    return lines[start + 1:end]
+
+
 class UniversalWorkflowContract(unittest.TestCase):
     def test_push_and_pull_request_cover_the_same_integration_branches(self):
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -38,11 +50,12 @@ class UniversalWorkflowContract(unittest.TestCase):
             r"(?m)^    needs:\s*\[host-regression,\s*aarch64-execution\]\s*$",
         )
 
-
     def test_manual_dispatch_and_read_only_permissions_remain_available(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("  workflow_dispatch:\n", text)
-        self.assertIn("permissions:\n  contents: read\n", text)
+        triggers = top_level_block(text, "on")
+        permissions = [line.strip() for line in top_level_block(text, "permissions") if line.strip()]
+        self.assertIn("  workflow_dispatch:", triggers)
+        self.assertEqual(permissions, ["contents: read"])
 
 
 if __name__ == "__main__":
