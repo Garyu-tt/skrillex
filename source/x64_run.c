@@ -703,7 +703,6 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
     return remaining < size ? (size_t)remaining : size;
 }
 
-#if SKR_X64_INLINE_MEMORY
 /* Guest memory order between vCPU threads: x86 keeps loads in order and stores
  * after what came before them; this host does not. */
 #ifdef SKR_X64_VCPU_THREADS
@@ -714,6 +713,7 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
 #define GUEST_STORING() ((void)0)
 #endif
 
+#if SKR_X64_INLINE_MEMORY
 /* miss_handler for translated blocks: fill the TLB the way the one-instruction
  * path would and hand back the host address. Anything it cannot finish as plain
  * RAM (fault, MMIO, page crossing, page-table target) returns zero, and the block
