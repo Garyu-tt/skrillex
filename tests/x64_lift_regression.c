@@ -1115,8 +1115,14 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(!lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
     assert(program->instruction_count == 0 && program->value_count == 0);
     /* A non-empty buffer with a zero instruction budget is invalid input too. */
+    memset(&lift, 0xa5, sizeof lift);
     assert(skr_x64_lift_system_block(gs_override, sizeof gs_override, pc, 0, program, &lift) ==
            USIR_STATUS_INVALID_PROGRAM);
+    assert(lift.status == USIR_STATUS_INVALID_PROGRAM && !lift.needs_more &&
+           !lift.instruction_count && !lift.bytes_consumed &&
+           !lift.stop_offset && !lift.stop_opcode &&
+           lift.fallthrough_pc == pc && lift.branch_pc == pc &&
+           !lift.memory_access.width);
     assert(program->instruction_count == 0 && program->value_count == 0);
     /* GS is forbidden at byte zero, so even truncated tails reject immediately. */
     for (size_t length = 1; length < sizeof gs_override; ++length) {
