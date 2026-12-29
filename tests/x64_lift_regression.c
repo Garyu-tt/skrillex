@@ -1780,6 +1780,11 @@ static void check_failed_register_lift_clears_result_metadata(void) {
     assert(!reused_lift.memory_access.load_sign_extend);
     assert(!reused_lift.memory_access.is_bit_string);
     assert(reused_lift.memory_access.store_value == 0);
+    assert(reused_lift.stop_offset == 0);
+    assert(reused_lift.stop_opcode == recovered_sarw[0]);
+    assert(!reused_lift.needs_more);
+    assert(reused_lift.fallthrough_pc == UINT64_C(0x140002000) + sizeof recovered_sarw);
+    assert(reused_lift.branch_pc == reused_lift.fallthrough_pc);
     assert(recovered_program.instruction_count == 1);
     usir_program_free(&recovered_program);
 }
