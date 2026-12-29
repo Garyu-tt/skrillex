@@ -39,5 +39,31 @@ class UniversalWorkflowContract(unittest.TestCase):
         )
 
 
+    def test_host_job_keeps_sanitizer_and_isa_qualification(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        host = re.search(r"(?ms)^  host-regression:\\n(.*?)(?=^  aarch64-execution:)", text)
+        self.assertIsNotNone(host, "host-regression job is missing")
+        for required in (
+            "Address and undefined behavior sanitizers",
+            "Verify the pinned Intel XED inventory",
+            "Verify the pinned SPIR-V inventory",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, host.group(1))
+
+    def test_switch_build_keeps_binary_validation_and_artifact_upload(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        build = re.search(r"(?ms)^  build:\\n(.*)$", text)
+        self.assertIsNotNone(build, "Switch build job is missing")
+        for required in (
+            "make switch",
+            'test "$(dd if=build/Skrillex-Universal.nro bs=1 skip=16 count=4 2>/dev/null)" = NRO0',
+            "actions/upload-artifact@v4",
+            "Skrillex-Universal.nro",
+            "SHA256SUMS",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, build.group(1))
+
 if __name__ == "__main__":
     unittest.main()
