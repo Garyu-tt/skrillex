@@ -1114,6 +1114,11 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            USIR_STATUS_INVALID_PROGRAM);
     assert(!lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
     assert(program->instruction_count == 0 && program->value_count == 0);
+    /* Invalid input must discard a previously emitted program as well as reset result metadata. */
+    const uint8_t seed_program[] = {0x90};
+    assert(skr_x64_lift_system_block(seed_program, sizeof seed_program, pc, 1, program, &lift) ==
+           USIR_STATUS_OK);
+    assert(program->instruction_count > 0 && program->value_count > 0);
     /* Empty input with a zero budget is invalid, not an incomplete prefix. */
     lift.status = USIR_STATUS_UNSUPPORTED;
     lift.end = SKR_X64_LIFT_UNSUPPORTED;
