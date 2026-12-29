@@ -16,6 +16,8 @@ def branch_filter(section: str) -> set[str]:
     if not match:
         raise AssertionError("branch filter must use the reviewed inline list form")
     values = [item.strip().strip(chr(34) + "'") for item in match.group(1).split(",")]
+    if any(not value for value in values):
+        raise AssertionError("branch filter contains an empty entry")
     if len(values) != len(set(values)):
         raise AssertionError("branch filter contains duplicate entries")
     return set(values)
@@ -72,6 +74,11 @@ class UniversalWorkflowContract(unittest.TestCase):
         duplicate = "    branches: [main, chat/**, main]"
         with self.assertRaisesRegex(AssertionError, "duplicate entries"):
             branch_filter(duplicate)
+
+    def test_empty_branch_filter_entries_are_rejected(self):
+        empty = "    branches: [main, , chat/**]"
+        with self.assertRaisesRegex(AssertionError, "empty entry"):
+            branch_filter(empty)
 
 
 if __name__ == "__main__":
