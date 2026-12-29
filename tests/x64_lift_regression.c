@@ -1662,6 +1662,46 @@ static void check_failed_lift_clears_memory_plan(void) {
     assert(observed_post_memory_emission_failure);
 }
 
+
+static void check_failed_register_lift_clears_result_metadata(void) {
+    static const uint8_t mov_rax_imm64[] = {
+        0x48, 0xb8, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01
+    };
+    UsirInstruction instructions[32];
+    UsirType value_types[32];
+    int observed_out_of_memory = 0;
+
+    /* Sweep capacities through immediate emission and final dispatch. */
+    for (size_t capacity = 0; capacity < 32; ++capacity) {
+        UsirProgram program;
+        SkrX64LiftResult lift;
+        memset(&lift, 0xa5, sizeof lift);
+        assert(usir_program_init_borrowed(&program, instructions, 32,
+                                          value_types, capacity) == USIR_STATUS_OK);
+        const UsirStatus status = skr_x64_lift_block_limit(
+            mov_rax_imm64, sizeof mov_rax_imm64, UINT64_C(0x140001000),
+            1, &program, &lift);
+        if (status == USIR_STATUS_OUT_OF_MEMORY) {
+            observed_out_of_memory = 1;
+            assert(lift.status == USIR_STATUS_OUT_OF_MEMORY);
+            assert(lift.bytes_consumed == 0 && lift.instruction_count == 0);
+            assert(lift.stop_offset == 0 && lift.stop_opcode == 0 && !lift.needs_more);
+            assert(lift.fallthrough_pc == 0 && lift.branch_pc == 0);
+            assert(lift.memory_access.width == 0 &&
+                   lift.memory_access.base_register == 0 &&
+                   lift.memory_access.index_register == 0 &&
+                   lift.memory_access.scale_shift == 0 &&
+                   lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
+                   !lift.memory_access.is_store &&
+                   lift.memory_access.displacement == 0 &&
+                   lift.memory_access.store_value == 0);
+            assert(program.instruction_count == 0 && program.value_count == 0);
+        }
+        usir_program_free(&program);
+    }
+    assert(observed_out_of_memory);
+}
+
 int main(void) {
     UsirProgram program;
     usir_program_init(&program);
@@ -1686,6 +1726,7 @@ int main(void) {
     check_pop_decode(&program);
     check_rejected(&program);
     check_failed_lift_clears_memory_plan();
+    check_failed_register_lift_clears_result_metadata();
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
     puts("AMD64 System Mode FS/GS memory overrides and SWAPGS decode: PASS");
