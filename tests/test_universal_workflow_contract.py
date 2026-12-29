@@ -41,7 +41,7 @@ class UniversalWorkflowContract(unittest.TestCase):
 
     def test_host_job_keeps_sanitizer_and_isa_qualification(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        host = re.search(r"(?ms)^  host-regression:\\n(.*?)(?=^  aarch64-execution:)", text)
+        host = re.search(r"(?ms)^  host-regression:\n(.*?)(?=^  aarch64-execution:)", text)
         self.assertIsNotNone(host, "host-regression job is missing")
         for required in (
             "Address and undefined behavior sanitizers",
@@ -53,7 +53,7 @@ class UniversalWorkflowContract(unittest.TestCase):
 
     def test_switch_build_keeps_binary_validation_and_artifact_upload(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        build = re.search(r"(?ms)^  build:\\n(.*)$", text)
+        build = re.search(r"(?ms)^  build:\n(.*)$", text)
         self.assertIsNotNone(build, "Switch build job is missing")
         for required in (
             "make switch",
