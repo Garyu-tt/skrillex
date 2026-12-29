@@ -27,7 +27,7 @@ def top_level_block(text: str, key: str) -> list[str]:
         (i for i in range(start + 1, len(lines)) if lines[i] and not lines[i][0].isspace()),
         len(lines),
     )
-    return lines[start + 1:end]
+    return [line for line in lines[start + 1:end] if line.startswith("  ") and not line.startswith("   ")]
 
 
 class UniversalWorkflowContract(unittest.TestCase):
@@ -72,8 +72,7 @@ jobs:
 """
         triggers = top_level_block(fixture, "on")
         permissions = [line.strip() for line in top_level_block(fixture, "permissions") if line.strip()]
-        self.assertNotIn("    workflow_dispatch:", triggers)
-        self.assertEqual(permissions, ["contents: read", "jobs:", "permissions:", "contents: write"])
+        self.assertEqual(triggers, ["  push:"])
         self.assertNotEqual(permissions, ["contents: read"])
 
     def test_missing_top_level_section_is_rejected(self):
