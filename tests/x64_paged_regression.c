@@ -3241,9 +3241,11 @@ static void verify_system_memory_sar_word(SkrX64RunMode mode) {
             &fixture.machine, &fixture.config, &config, CODE_VA,
             sizeof code, &state, 1, mode, &result);
         if (run_status != SKR_X64_RUN_BUDGET_EXHAUSTED)
-            fprintf(stderr, "SARW status=%d ir=%d mmu=%d memory=%d address=%llx width=%u opcode=%02x\\n",
-                    run_status, result.ir_status, result.mmu_status, result.memory_status,
-                    (unsigned long long)result.memory_address, result.memory_width, result.stop_opcode);
+            fprintf(stderr, "SARW status=%d ir=%d native=%d mmu=%d memory=%d address=%llx width=%u opcode=%02x instructions=%zu native_blocks=%zu\\n",
+                    run_status, result.ir_status, result.native_status, result.mmu_status,
+                    result.memory_status, (unsigned long long)result.memory_address,
+                    result.memory_width, result.stop_opcode, result.instructions,
+                    result.native_blocks);
         assert(run_status == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
         assert(result.memory_address == target && result.memory_width == 2);
