@@ -1770,7 +1770,17 @@ static void check_failed_register_lift_clears_result_metadata(void) {
     assert(reused_lift.memory_access.is_store);
     assert(reused_lift.memory_access.is_read_modify_write);
     assert(reused_lift.memory_access.is_ram_only);
-    assert(recovered_program.instruction_count != 0);
+    assert(reused_lift.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER);
+    assert(reused_lift.memory_access.scale_shift == 0);
+    assert(reused_lift.memory_access.data_register == 0);
+    assert(reused_lift.memory_access.register_shift == 0);
+    assert(!reused_lift.memory_access.is_immediate_store);
+    assert(!reused_lift.memory_access.is_read_only_alu);
+    assert(reused_lift.memory_access.load_register_width == 0);
+    assert(!reused_lift.memory_access.load_sign_extend);
+    assert(!reused_lift.memory_access.is_bit_string);
+    assert(reused_lift.memory_access.store_value == 0);
+    assert(recovered_program.instruction_count == 1);
     usir_program_free(&recovered_program);
 }
 
