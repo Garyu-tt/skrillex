@@ -1124,6 +1124,14 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     lift.needs_more = 1;
     lift.fallthrough_pc = pc + 1;
     lift.branch_pc = pc + 2;
+    lift.memory_access = (SkrX64MemoryAccess){
+        .displacement = 0x1234, .base_register = 12, .index_register = 13,
+        .scale_shift = 3, .width = 2, .is_store = 1, .data_register = 14,
+        .segment = SKR_X64_ADDRESS_GS, .is_read_modify_write = 1,
+        .register_shift = 8, .is_immediate_store = 1, .is_read_only_alu = 1,
+        .load_register_width = 8, .load_sign_extend = 1, .is_bit_string = 1,
+        .is_ram_only = 1, .store_value = UINT64_MAX
+    };
     assert(skr_x64_lift_system_block(gs_override, 0, pc, 0, program, &lift) ==
            USIR_STATUS_INVALID_PROGRAM);
     assert(lift.status == USIR_STATUS_INVALID_PROGRAM &&
@@ -1131,6 +1139,16 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            !lift.instruction_count && !lift.bytes_consumed &&
            lift.stop_offset == 0 && lift.stop_opcode == 0 &&
            lift.fallthrough_pc == pc && lift.branch_pc == pc);
+    assert(lift.memory_access.displacement == 0 &&
+           lift.memory_access.base_register == 0 && lift.memory_access.index_register == 0 &&
+           lift.memory_access.scale_shift == 0 && lift.memory_access.width == 0 &&
+           !lift.memory_access.is_store && !lift.memory_access.data_register &&
+           lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
+           !lift.memory_access.is_read_modify_write && !lift.memory_access.register_shift &&
+           !lift.memory_access.is_immediate_store && !lift.memory_access.is_read_only_alu &&
+           !lift.memory_access.load_register_width && !lift.memory_access.load_sign_extend &&
+           !lift.memory_access.is_bit_string && !lift.memory_access.is_ram_only &&
+           lift.memory_access.store_value == 0);
     assert(program->instruction_count == 0 && program->value_count == 0);
     /* A non-empty buffer with a zero instruction budget is invalid input too. */
     assert(skr_x64_lift_system_block(gs_override, sizeof gs_override, pc, 0, program, &lift) ==
