@@ -1186,7 +1186,8 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     for (size_t length = 1; length < sizeof gs_override; ++length) {
         assert(skr_x64_lift_system_block(gs_override, length, pc, 1, program, &lift) ==
                USIR_STATUS_UNSUPPORTED);
-        assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && !lift.needs_more &&
+        assert(lift.end == SKR_X64_LIFT_UNSUPPORTED &&
+               lift.needs_more == (length < 5) &&
                !lift.instruction_count && !lift.bytes_consumed &&
                lift.stop_offset == 0 && lift.stop_opcode == 0x65);
         assert(program->instruction_count == 0);
