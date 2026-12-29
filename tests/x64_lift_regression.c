@@ -1694,6 +1694,15 @@ static void check_failed_register_lift_clears_result_metadata(void) {
                    lift.memory_access.scale_shift == 0 &&
                    lift.memory_access.segment == SKR_X64_ADDRESS_FLAT &&
                    !lift.memory_access.is_store &&
+                   !lift.memory_access.data_register &&
+                   !lift.memory_access.is_read_modify_write &&
+                   !lift.memory_access.register_shift &&
+                   !lift.memory_access.is_immediate_store &&
+                   !lift.memory_access.is_read_only_alu &&
+                   !lift.memory_access.load_register_width &&
+                   !lift.memory_access.load_sign_extend &&
+                   !lift.memory_access.is_bit_string &&
+                   !lift.memory_access.is_ram_only &&
                    lift.memory_access.displacement == 0 &&
                    lift.memory_access.store_value == 0);
             assert(program.instruction_count == 0 && program.value_count == 0);
