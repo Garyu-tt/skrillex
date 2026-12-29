@@ -4698,10 +4698,12 @@ static int peep_load(Peep *p, const uint8_t *code, size_t words) {
 }
 
 /* Where each word goes once the NOPs are out; moved[at] of a dropped word is
- * that of the next one kept. With `align`, a branch target that nothing falls
- * into starts a 16-byte quadword, as Cortex-A57 fetches it: the filler is never
- * executed. An unlinked `b .+4` must stay next to its target, so no filler goes
- * between a branch and the word it names. */
+ * that of the next one kept. With `align`, a static exit that is branched to
+ * and not fallen into starts a 16-byte quadword, as Cortex-A57 fetches it: this
+ * is the back edge of a chained guest loop, and the filler is never executed.
+ * Aligning every such target instead grows the code enough to lose on
+ * instruction cache refills. An unlinked `b .+4` must stay next to its target,
+ * so no filler goes between a branch and the word it names. */
 static size_t peep_place(const Peep *p, const uint8_t *code, uint16_t *moved, int align) {
     const size_t words = p->words;
     size_t kept = 0, dropped = 0, last = SIZE_MAX;
@@ -4713,6 +4715,8 @@ static size_t peep_place(const Peep *p, const uint8_t *code, uint16_t *moved, in
             continue;
         }
         if (align && label && last != SIZE_MAX && !p->i[last].falls &&
+            p->w[at] == memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                             AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3) &&
             !(p->i[last].branch && p->target[last] > last && p->target[last] <= at))
             while (((uintptr_t)code / 4 + kept) % 4u) ++kept;
         for (size_t back = 0; back <= dropped; ++back) moved[at - back] = (uint16_t)kept;
