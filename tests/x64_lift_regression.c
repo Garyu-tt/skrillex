@@ -982,8 +982,14 @@ static void check_system_memory_sar_word(UsirProgram *program) {
     const uint64_t pc = UINT64_C(0x100000000);
     SkrX64LiftResult result;
     for (size_t length = 1; length < sizeof code; ++length) {
-        assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
-               USIR_STATUS_UNSUPPORTED);
+        const UsirStatus truncated_status =
+            skr_x64_lift_system_block(code, length, pc, 1, program, &result);
+        if (truncated_status != USIR_STATUS_UNSUPPORTED || !result.needs_more ||
+            result.instruction_count || program->instruction_count)
+            fprintf(stderr, "SARW truncated len=%zu status=%d needs_more=%u lift_count=%zu program_count=%zu\\n",
+                    length, truncated_status, result.needs_more,
+                    result.instruction_count, program->instruction_count);
+        assert(truncated_status == USIR_STATUS_UNSUPPORTED);
         assert(result.needs_more && !result.instruction_count &&
                !program->instruction_count);
     }
