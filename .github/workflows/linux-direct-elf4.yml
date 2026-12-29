@@ -68,7 +68,7 @@ jobs:
           standard_sha=$(sha256sum "$raw" | awk '{print $1}')
           # Refresh pinned fingerprints for the SARW-enabled runtime built at 8a861d6.
           test "$standard_sha" = \
-            5f61fb0a8c0c32602a644580930147704aa23a6dbcb1805c1c97f1fa18632800
+            f65baf953649f3ff2726c09fff027dedfc7abb66a2133d9a1fcc22a151425690
           grep -Fx "image-sha256 $standard_sha" \
             build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
           progress_elf=build/linux-direct-runtime-progress/linux-direct-elf4-progress.elf
@@ -76,7 +76,7 @@ jobs:
           test "$(stat -c %s "$progress_raw")" -eq 2097152
           progress_sha=$(sha256sum "$progress_raw" | awk '{print $1}')
           test "$progress_sha" = \
-            a596a2c4fa1c0eac2462553bd33f88bc733dadcb8d0e49737bc517d9a1a04b72
+            acefee31536d985132da9bc85f544163e3388f06c55a9d31bebbb7bcc79b3e40
           test "$progress_sha" != "$standard_sha"
           grep -Fx 'variant progress' \
             build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
@@ -87,7 +87,7 @@ jobs:
           test "$(stat -c %s "$cache_raw")" -eq 2097152
           cache_sha=$(sha256sum "$cache_raw" | awk '{print $1}')
           test "$cache_sha" = \
-            21696808fe491f18f1783ecfa0cf6b65cb2b82fba93aa639f2aca87594b032eb
+            83781ac0d0ee12ef2fdbbded006dfdc6cf242a460659ceca201f429adee0ebbf
           test "$cache_sha" != "$standard_sha"
           test "$cache_sha" != "$progress_sha"
           grep -Fx 'variant cache-mmu' \
