@@ -1115,6 +1115,15 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(!lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
     assert(program->instruction_count == 0 && program->value_count == 0);
     /* Empty input with a zero budget is invalid, not an incomplete prefix. */
+    lift.status = USIR_STATUS_UNSUPPORTED;
+    lift.end = SKR_X64_LIFT_UNSUPPORTED;
+    lift.bytes_consumed = 7;
+    lift.instruction_count = 6;
+    lift.stop_offset = 5;
+    lift.stop_opcode = 0xcc;
+    lift.needs_more = 1;
+    lift.fallthrough_pc = pc + 1;
+    lift.branch_pc = pc + 2;
     assert(skr_x64_lift_system_block(gs_override, 0, pc, 0, program, &lift) ==
            USIR_STATUS_INVALID_PROGRAM);
     assert(lift.status == USIR_STATUS_INVALID_PROGRAM &&
