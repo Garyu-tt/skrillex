@@ -1749,6 +1749,38 @@ static void check_failed_register_lift_clears_result_metadata(void) {
            reused_lift.memory_access.displacement == 0 &&
            reused_lift.memory_access.store_value == 0);
     assert(recovered_program.instruction_count != 0);
+
+    /* Reuse both caller-visible result and program for a memory lift: the
+       descriptor must be repopulated from the new instruction, not remain
+       neutral from the preceding register-only success. */
+    static const uint8_t recovered_sarw[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    usir_program_reset(&recovered_program);
+    const UsirStatus memory_recovered_status = skr_x64_lift_system_block(
+        recovered_sarw, sizeof recovered_sarw, UINT64_C(0x140002000),
+        1, &recovered_program, &reused_lift);
+    assert(memory_recovered_status == USIR_STATUS_OK);
+    assert(reused_lift.status == USIR_STATUS_OK);
+    assert(reused_lift.end == SKR_X64_LIFT_MEMORY_INSTRUCTION);
+    assert(reused_lift.bytes_consumed == sizeof recovered_sarw);
+    assert(reused_lift.instruction_count == 1);
+    assert(reused_lift.memory_access.width == 2);
+    assert(reused_lift.memory_access.base_register == 12);
+    assert(reused_lift.memory_access.displacement == 0x1c);
+    assert(reused_lift.memory_access.segment == SKR_X64_ADDRESS_FLAT);
+    assert(reused_lift.memory_access.is_store);
+    assert(reused_lift.memory_access.is_read_modify_write);
+    assert(reused_lift.memory_access.is_ram_only);
+    assert(reused_lift.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER);
+    assert(reused_lift.memory_access.scale_shift == 0);
+    assert(reused_lift.memory_access.data_register == 0);
+    assert(reused_lift.memory_access.register_shift == 0);
+    assert(!reused_lift.memory_access.is_immediate_store);
+    assert(!reused_lift.memory_access.is_read_only_alu);
+    assert(reused_lift.memory_access.load_register_width == 0);
+    assert(!reused_lift.memory_access.load_sign_extend);
+    assert(!reused_lift.memory_access.is_bit_string);
+    assert(reused_lift.memory_access.store_value == 0);
+    assert(recovered_program.instruction_count == 1);
     usir_program_free(&recovered_program);
 }
 
