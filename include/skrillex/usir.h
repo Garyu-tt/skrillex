@@ -369,6 +369,15 @@ typedef struct UsirMachine {
 #define USIR_DISPATCH_RETURN (UINT32_C(1) << 17)
 /* The block ends in front of a SYSCALL: leave with system_exit set. */
 #define USIR_DISPATCH_SYSCALL (UINT32_C(1) << 18)
+/* The block ends with a REP STOS or REP MOVS that its own code carries out
+ * before going on. immediate is the address of that instruction: where the block
+ * leaves to, without retiring it, when it cannot be finished there. Bits 20-23
+ * are the element width and bit 24 tells a copy from a fill. */
+#define USIR_DISPATCH_STRING (UINT32_C(1) << 19)
+#define USIR_DISPATCH_STRING_SHIFT 20
+#define USIR_DISPATCH_STRING_COPY 16u
+/* What miss_handler's info says to ask for that instead of a page. */
+#define USIR_MISS_STRING 0x8000u
 
 enum { USIR_LAZY_ADD = 1, USIR_LAZY_SUB, USIR_LAZY_LOGIC };
 

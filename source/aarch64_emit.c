@@ -570,6 +570,22 @@ static size_t guest_exit_words(const UsirInstruction *instruction, const Machine
            AARCH64_CHAIN_COUNT_WORDS;
 }
 
+#if defined(SKR_X64_STRING_EXITS) && AARCH64_STATIC_REGS && AARCH64_DIRECT_LINKS
+#define AARCH64_STRING_EXITS 1
+/* REP STOS or MOVS: the four registers it uses go out to the machine, the miss
+ * handler does the work, they come back, and either the block goes on or it
+ * leaves in front of the instruction. */
+enum { AARCH64_STRING_CALL_WORDS = 11 };
+static UsirInstruction string_side_exit(const UsirInstruction *instruction) {
+    UsirInstruction side = *instruction;
+    const uint32_t before = (instruction->auxiliary & 0xfffu) - 1u;
+    side.auxiliary = before ? before : SKR_X64_FIRST_SITE;
+    return side;
+}
+#else
+#define AARCH64_STRING_EXITS 0
+#endif
+
 #if defined(SKR_X64_FLAG_ELIDE) && defined(SKR_X64_CHAIN_LINKS)
 #define AARCH64_FLAG_ELIDE 1
 #else
@@ -1507,6 +1523,21 @@ static SkrAarch64EmitStatus preflight_machine(
                 emitted = exit_flush + 7 + AARCH64_RET_EXTRA + plan->adjust_words +
                           AARCH64_CHAIN_COUNT_WORDS;
 #endif
+            if (instruction->auxiliary & USIR_DISPATCH_STRING) {
+#if AARCH64_STRING_EXITS
+                const UsirInstruction *next =
+                    constant_definition(program, index, instruction->inputs[0]);
+                if (!next || !(instruction->auxiliary & 0xfffu))
+                    return unsupported_machine_type(result, index, opcode,
+                                                    "string dispatch needs a fixed target");
+                const UsirInstruction side = string_side_exit(instruction);
+                emitted = exit_flush + AARCH64_STRING_CALL_WORDS + guest_exit_words(&side, plan) +
+                          static_exit_words(constant_value(next), 0);
+#else
+                return unsupported_machine_type(result, index, opcode,
+                                                "string dispatch is not built in");
+#endif
+            }
             break;
         case USIR_OP_DISPATCH_IF:
             if (!machine_i1(
@@ -3393,9 +3424,56 @@ static void emit_machine_xmm_float(uint8_t *output, size_t *offset,
 }
 
 
+#if AARCH64_STRING_EXITS
+static void emit_machine_string(uint8_t *output, size_t *offset,
+                                const UsirInstruction *instruction, const MachinePlan *plan) {
+    /* Written out before the call: it clobbers where the operands wait. */
+    MachinePlan paid = *plan;
+    paid.waiting = NULL;
+    if (plan->waiting && plan->waiting->mask) {
+        PendingFlags written = *plan->waiting;
+        emit_flag_flush(output, offset, &written, plan->program, plan);
+    }
+    const UsirInstruction *next = constant_definition(
+        plan->program, (size_t)(instruction - plan->program->instructions),
+        instruction->inputs[0]);
+    emit_word(output, offset, UINT32_C(0xa9005233)); /* stp x19,x20,[x17] */
+    emit_word(output, offset, UINT32_C(0xa9036a39)); /* stp x25,x26,[x17,#48] */
+    emit_word(output, offset, UINT32_C(0xaa1103e9)); /* mov x9,x17 */
+    const unsigned info = USIR_MISS_STRING |
+                          (instruction->auxiliary >> USIR_DISPATCH_STRING_SHIFT & 0x1fu);
+    /* The call of emit_guest_refill, but the homes are reloaded either way
+     * before the answer is looked at. */
+    emit_word(output, offset, UINT32_C(0xaa1e03eb));             /* mov x11,x30 */
+    emit_word(output, offset, UINT32_C(0x5280000a) | info << 5); /* movz w10,#info */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
+                                   (unsigned)offsetof(UsirMachine, refill_stub), 3));
+    emit_word(output, offset, UINT32_C(0xd63f0200));             /* blr x16 */
+    emit_word(output, offset, UINT32_C(0xaa0b03fe));             /* mov x30,x11 */
+    emit_word(output, offset, UINT32_C(0xa9405233)); /* ldp x19,x20,[x17] */
+    emit_word(output, offset, UINT32_C(0xa9436a39)); /* ldp x25,x26,[x17,#48] */
+    size_t branch = *offset;
+    emit_word(output, offset, 0); /* cbnz x12,done: filled in below */
+    const UsirInstruction side = string_side_exit(instruction);
+    emit_machine_guest_exit(output, offset, &side, &paid, 0);
+    const uint32_t done = UINT32_C(0xb500000c) |
+                          ((uint32_t)((*offset - branch) / 4) & 0x7ffffu) << 5;
+    emit_word(output, &branch, done);
+    emit_machine_static_exit(output, offset, instruction->auxiliary & 0xfffu,
+                             constant_value(next), SIZE_MAX, 0);
+}
+#endif
+
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
+#if AARCH64_STRING_EXITS
+    if (instruction->auxiliary & USIR_DISPATCH_STRING) {
+        emit_machine_string(output, offset, instruction, plan);
+        return;
+    }
+#endif
 #ifdef SKR_X64_SYSCALL_EXIT
     if (instruction->auxiliary & USIR_DISPATCH_SYSCALL) {
         if (plan->waiting && plan->waiting->mask) {
@@ -4030,6 +4108,11 @@ static void peep_set(Peep *p, size_t at, uint32_t w) {
     /* The guest's registers are read by whatever the block leaves for. */
     if ((w & 0xfffffc1fu) == 0xd65f0000u || (w & 0xfffffc1fu) == 0xd61f0000u)
         p->i[at].reads |= home_mask();
+#if AARCH64_STRING_EXITS
+    /* A string instruction's call is on the only way on, and returns every home
+     * as it was: x18 among them, which a C call would otherwise end. */
+    if (w == UINT32_C(0xd63f0200)) p->i[at].reads |= home_mask();
+#endif
 #if AARCH64_RETURN_CACHE
     if ((w & 0xfc000000u) == 0x94000000u || w == UINT32_C(0xd63f01c0)) { /* bl, blr x14 */
         p->i[at].reads |= home_mask() | peep_bit(17) | peep_bit(14);

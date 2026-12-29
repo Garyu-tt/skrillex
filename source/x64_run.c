@@ -704,14 +704,22 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
 }
 
 #if SKR_X64_INLINE_MEMORY
+/* Guest memory order between vCPU threads: x86 keeps loads in order and stores
+ * after what came before them; this host does not. */
+#ifdef SKR_X64_VCPU_THREADS
+#define GUEST_LOADED() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#define GUEST_STORING() __atomic_thread_fence(__ATOMIC_RELEASE)
+#else
+#define GUEST_LOADED() ((void)0)
+#define GUEST_STORING() ((void)0)
+#endif
+
 /* miss_handler for translated blocks: fill the TLB the way the one-instruction
  * path would and hand back the host address. Anything it cannot finish as plain
  * RAM (fault, MMIO, page crossing, page-table target) returns zero, and the block
  * leaves before the instruction so that path does it. */
-static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
-    const AddressSpace *space = context;
-    const unsigned bytes = info & 0xffu;
-    const int writing = info > 0xffu;
+static uint64_t inline_page(const AddressSpace *space, uint64_t linear, size_t bytes,
+                            int writing) {
     if (!space->tlb || space->tlb->dirty || !space->paging || !space->machine ||
         (linear & 0xfff) + bytes > 0x1000u || !canonical_span(linear, bytes))
         return 0;
@@ -737,6 +745,76 @@ static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
         skr_x64_mmu_apply_ad(&updates);
     }
     return (uint64_t)(uintptr_t)page + (linear & 0xfff);
+}
+
+#ifdef SKR_X64_STRING_EXITS
+/* The most one instruction moves here. Longer ones go to the interpreter, which
+ * moves a page at a time and stops between them for what is waiting. */
+#define STRING_EXIT_BYTES 4096u
+
+/* REP STOS and REP MOVS left at the end of a block (usir.h). Pages are reached
+ * as a translated access reaches them on a miss. Returns 1 with the instruction
+ * finished, or 0 with the registers at a restart point, and then the block leaves
+ * in front of it for the interpreter. */
+static uint64_t string_exit(const AddressSpace *space, UsirMachine *machine, unsigned info) {
+    const size_t width = info & 15u;
+    const int copy = (info & USIR_DISPATCH_STRING_COPY) != 0;
+    const uint64_t direction = UINT64_C(1) << USIR_FLAG_DIRECTION;
+    uint64_t *registers = machine->registers;
+    uint64_t count = registers[1];
+    if (!space->system || (machine->flags & direction) ||
+        !(machine->defined_flags & direction) || count > STRING_EXIT_BYTES / width)
+        return 0;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    if (space->system->progress_observer) return 0;
+#endif
+    while (count) {
+        const uint64_t to = registers[7], from = registers[6];
+        size_t n = (size_t)(4096 - (to & 4095)) / width;
+        if (copy && (size_t)(4096 - (from & 4095)) / width < n)
+            n = (size_t)(4096 - (from & 4095)) / width;
+        if (n > count) n = (size_t)count;
+        if (!n) return 0; /* an element across two pages */
+        const size_t bytes = n * width;
+        const uint8_t *source = NULL;
+        if (copy) {
+            source = (const uint8_t *)(uintptr_t)inline_page(space, from, bytes, 0);
+            if (!source) return 0;
+        }
+        uint8_t *target = (uint8_t *)(uintptr_t)inline_page(space, to, bytes, 1);
+        if (!target) return 0;
+        GUEST_STORING();
+        if (!copy && width == 1) {
+            memset(target, (int)(registers[0] & 255u), bytes);
+        } else if (!copy && width == 8) {
+            for (size_t at = 0; at < bytes; at += 8) memcpy(target + at, &registers[0], 8);
+        } else if (!copy) {
+            for (size_t at = 0; at < bytes; at += 4) memcpy(target + at, &registers[0], 4);
+        } else if ((uintptr_t)target - (uintptr_t)source - 1u < bytes - 1u) {
+            /* The copy reads what it has just written: element by element. */
+            for (size_t at = 0; at < bytes; at += width) {
+                uint64_t element = 0;
+                memcpy(&element, source + at, width);
+                memcpy(target + at, &element, width);
+            }
+        } else {
+            memmove(target, source, bytes);
+        }
+        GUEST_LOADED();
+        if (copy) registers[6] = from + bytes;
+        registers[7] = to + bytes;
+        registers[1] = count -= n;
+    }
+    return 1;
+}
+#endif
+
+static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
+#ifdef SKR_X64_STRING_EXITS
+    if (info & USIR_MISS_STRING)
+        return string_exit(context, (UsirMachine *)(uintptr_t)linear, info);
+#endif
+    return inline_page(context, linear, info & 0xffu, info > 0xffu);
 }
 #endif
 
@@ -903,15 +981,6 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
     return 1;
 }
 
-/* Guest memory order between vCPU threads: x86 keeps loads in order and stores
- * after what came before them; this host does not. */
-#ifdef SKR_X64_VCPU_THREADS
-#define GUEST_LOADED() __atomic_thread_fence(__ATOMIC_ACQUIRE)
-#define GUEST_STORING() __atomic_thread_fence(__ATOMIC_RELEASE)
-#else
-#define GUEST_LOADED() ((void)0)
-#define GUEST_STORING() ((void)0)
-#endif
 
 static void copy_staged_data(DataStage *stage, int overlay_ad) {
     for (size_t part = 0; part < stage->part_count; ++part) {

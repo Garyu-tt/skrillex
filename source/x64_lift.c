@@ -4646,6 +4646,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     unsigned continued = 0;
 #endif
     uint32_t transfer_kind = 0; /* USIR_DISPATCH_CALL or _RETURN */
+    uint64_t string_pc = 0;
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
@@ -4697,6 +4698,27 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                 result->fallthrough_pc = result->branch_pc;
                 position += transfer.length;
                 result->end = SKR_X64_LIFT_SYSCALL;
+                break;
+            }
+#endif
+#ifdef SKR_X64_STRING_EXITS
+            /* F3, at most a REX.W, then MOVS or STOS: no other prefix, so no
+             * segment or address size to honour. It ends the block. */
+            if (profile == X64_SYSTEM && transfer.length &&
+                (transfer.opcode == SKR_X64_SYSTEM_MOVE_STRING ||
+                 transfer.opcode == SKR_X64_SYSTEM_STORE_STRING) &&
+                code[position] == 0xf3 &&
+                (transfer.length == 2 || (transfer.length == 3 && code[position + 1] == 0x48))) {
+                string_pc = guest_pc + (uint64_t)position;
+                transfer_kind = USIR_DISPATCH_STRING |
+                    (transfer.width |
+                     (transfer.opcode == SKR_X64_SYSTEM_MOVE_STRING
+                          ? USIR_DISPATCH_STRING_COPY : 0u)) << USIR_DISPATCH_STRING_SHIFT;
+                position += transfer.length;
+                ++result->instruction_count;
+                result->fallthrough_pc = guest_pc + (uint64_t)position;
+                result->branch_pc = result->fallthrough_pc;
+                result->end = SKR_X64_LIFT_DIRECT_BRANCH;
                 break;
             }
 #endif
@@ -4876,7 +4898,8 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         status = usir_emit_effect(program, USIR_OP_DISPATCH_IF, inputs, 3, 0, retires);
     } else {
         status = usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1,
-                                  transfer_kind == USIR_DISPATCH_CALL ? result->fallthrough_pc : 0,
+                                  transfer_kind == USIR_DISPATCH_CALL ? result->fallthrough_pc
+                                                                      : string_pc,
                                   retires | transfer_kind);
     }
     if (status != USIR_STATUS_OK) goto emit_failed;
