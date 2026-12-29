@@ -1437,6 +1437,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                   (access->load_register_width != 2 && access->load_register_width != 4 &&
                    access->load_register_width != 8))) ||
                 (access->is_read_modify_write && !access->is_store) ||
+                (access->is_shift && (access->width != 2 || !access->is_read_modify_write ||
+                                     !access->is_ram_only ||
+                                     access->segment != SKR_X64_ADDRESS_FLAT)) ||
                 (access->is_bit_string && (access->width != 8 ||
                                            (!access->is_read_modify_write && !access->is_read_only_alu) ||
                                            access->segment != SKR_X64_ADDRESS_FLAT))) {
@@ -1452,6 +1455,15 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             result->memory_address = address;
             result->memory_width = access->width;
             AccessFault data_fault = {0};
+            if (access->is_shift &&
+                (address & UINT64_C(0xfff)) + access->width > UINT64_C(0x1000)) {
+                data_fault.linear = address;
+                data_fault.backing = SKR_MACHINE_RANGE;
+                result->stop_opcode = lift.stop_opcode;
+                status = report_access_fault(result, &data_fault, access->width,
+                                             SKR_X64_RUN_MEMORY_FAULT);
+                goto memory_fault;
+            }
             DataAccess kind = access->is_read_modify_write ? DATA_READ_MODIFY_WRITE
                               : access->is_store ? DATA_WRITE : DATA_READ;
             if (!stage_data(space, address, access->width, kind, &stage, &data_fault) ||
