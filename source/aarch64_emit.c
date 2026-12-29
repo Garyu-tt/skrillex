@@ -2587,9 +2587,26 @@ static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
                       linkable && !nothing ? 9u : 0u);
 }
 
+/* With static registers x12 holds the page's addend at an access, not the host
+ * address, and the access itself adds x9: one instruction and, for a load, one
+ * link of the dependency chain less.  The probe's closing add becomes a NOP,
+ * which keeps every size and goes when the block is optimised. */
+static uint32_t probe_sum(uint32_t add) {
+    return AARCH64_STATIC_REGS ? UINT32_C(0xd503201f) : add;
+}
+
+/* `ldr/str t,[x12]`, or `[x12,x9]`: the register-offset form with LSL #0. */
+static uint32_t host_access(uint32_t word) {
+    return AARCH64_STATIC_REGS
+               ? (word & UINT32_C(0xfec00000)) | UINT32_C(0x00206800) | 9u << 16 |
+                     (word & UINT32_C(0x3ff))
+               : word;
+}
+
 /* A table miss: ask miss_handler for the host address of x9. On success x12
- * holds it and execution resumes at byte offset `hit`; otherwise it falls
- * through to the side exit that follows. A block is a leaf that keeps its
+ * is what the access at byte offset `hit` wants, and execution resumes there
+ * (with static registers x16 says so, x12 holding the addend); otherwise it
+ * falls through to the side exit that follows. A block is a leaf that keeps its
  * values in stack slots, so only x17 and x30 are live across the call. */
 static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, size_t hit) {
 #if AARCH64_STATIC_REGS
@@ -2627,8 +2644,8 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
     emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
 #endif
     const int64_t back = ((int64_t)hit - (int64_t)*offset) / 4;
-    emit_word(output, offset,
-              UINT32_C(0xb5000000) | ((uint32_t)back & 0x7ffffu) << 5 | 12u); /* cbnz x12,hit */
+    emit_word(output, offset, UINT32_C(0xb5000000) | ((uint32_t)back & 0x7ffffu) << 5 |
+                                  (AARCH64_STATIC_REGS ? 16u : 12u)); /* cbnz x16|x12,hit */
 }
 
 /* The address check of an access that belongs to a group, in place of its own:
@@ -2673,7 +2690,7 @@ static size_t emit_group_access(uint8_t *output, size_t *offset, size_t *cold,
         emit_word(output, offset, UINT32_C(0xb400000c) |
                   ((uint32_t)((alone - *offset) / 4) & 0x7ffffu) << 5);
     }
-    emit_word(output, offset, UINT32_C(0x8b09018c)); /* add x12,x12,x9 */
+    emit_word(output, offset, probe_sum(UINT32_C(0x8b09018c))); /* add x12,x12,x9 */
     const size_t hit = *offset;
 
     if (head)
@@ -2693,7 +2710,8 @@ static size_t emit_group_access(uint8_t *output, size_t *offset, size_t *cold,
     emit_word(output, cold, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17, table, 3));
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13, bytes,
                                                    skr_aarch64_tlb_probe_words(bytes) + 1);
-    for (size_t i = 0; i < used; ++i) emit_word(output, cold, probe[i]);
+    for (size_t i = 0; i < used; ++i)
+        emit_word(output, cold, i + 1 < used ? probe[i] : probe_sum(probe[i]));
     emit_word(output, cold, branch_word(*cold, hit));
     return hit;
 }
@@ -2728,7 +2746,8 @@ static void emit_machine_guest_store(
         uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
         const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                        bytes, (*cold - *offset) / 4);
-        for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+        for (size_t i = 0; i < used; ++i)
+            emit_word(output, offset, i + 1 < used ? probe[i] : probe_sum(probe[i]));
         hit = *offset;
     }
     emit_spill_load(output, offset, 11, instruction->inputs[1]);
@@ -2737,7 +2756,7 @@ static void emit_machine_guest_store(
                          : bytes == 2 ? UINT32_C(0x79000000) : UINT32_C(0x39000000);
     if (AARCH64_GUEST_ORDER_WORDS)
         emit_word(output, offset, UINT32_C(0xd5033abf)); /* dmb ishst */
-    emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
+    emit_word(output, offset, host_access(store | UINT32_C(12) << 5 | UINT32_C(11)));
     emit_guest_refill(output, cold, bytes | 256u, hit);
     emit_machine_guest_exit(output, cold, instruction, plan, 0);
 }
@@ -2781,13 +2800,14 @@ static void emit_machine_guest_load(
         uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
         const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                        bytes, miss);
-        for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+        for (size_t i = 0; i < used; ++i)
+            emit_word(output, offset, i + 1 < used ? probe[i] : probe_sum(probe[i]));
         hit = *offset;
     }
     const uint32_t load = bytes == 8 ? UINT32_C(0xf9400000)
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
-    emit_word(output, offset, load | UINT32_C(12) << 5 | UINT32_C(11));
+    emit_word(output, offset, host_access(load | UINT32_C(12) << 5 | UINT32_C(11)));
     if (AARCH64_GUEST_ORDER_WORDS)
         emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld */
     if (canonical) {
@@ -2874,7 +2894,8 @@ static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                    bytes, (*cold - *offset) / 4);
-    for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+    for (size_t i = 0; i < used; ++i)
+        emit_word(output, offset, i + 1 < used ? probe[i] : probe_sum(probe[i]));
     const size_t hit = *offset;
     /* ldr/str s, d or q: opcode and the log2 of the access size. */
     const unsigned scale = bytes == 16 ? 4 : bytes == 8 ? 3 : 2;
@@ -2887,11 +2908,11 @@ static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
         emit_word(output, offset, memory_unsigned_word(load, 0, 10, reg * 16 + high, scale));
         if (AARCH64_GUEST_ORDER_WORDS)
             emit_word(output, offset, UINT32_C(0xd5033abf)); /* dmb ishst */
-        emit_word(output, offset, memory_unsigned_word(save, 0, 12, 0, scale));
+        emit_word(output, offset, host_access(memory_unsigned_word(save, 0, 12, 0, scale)));
     } else {
         const unsigned into =
             AARCH64_STATIC_REGS && !(instruction->auxiliary & USIR_XMM_LOAD_SCRATCH) ? 16 + reg : 0;
-        emit_word(output, offset, memory_unsigned_word(load, into, 12, 0, scale));
+        emit_word(output, offset, host_access(memory_unsigned_word(load, into, 12, 0, scale)));
         if (AARCH64_GUEST_ORDER_WORDS)
             emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld */
         /* The shorter loads cleared the rest of q0. */
@@ -3493,10 +3514,10 @@ static void emit_machine_string(uint8_t *output, size_t *offset,
     emit_word(output, offset, UINT32_C(0xa9405233)); /* ldp x19,x20,[x17] */
     emit_word(output, offset, UINT32_C(0xa9436a39)); /* ldp x25,x26,[x17,#48] */
     size_t branch = *offset;
-    emit_word(output, offset, 0); /* cbnz x12,done: filled in below */
+    emit_word(output, offset, 0); /* cbnz x16,done: filled in below */
     const UsirInstruction side = string_side_exit(instruction);
     emit_machine_guest_exit(output, offset, &side, &paid, 0);
-    const uint32_t done = UINT32_C(0xb500000c) |
+    const uint32_t done = UINT32_C(0xb5000010) |
                           ((uint32_t)((*offset - branch) / 4) & 0x7ffffu) << 5;
     emit_word(output, &branch, done);
     emit_machine_static_exit(output, offset, instruction->auxiliary & 0xfffu,
@@ -4338,7 +4359,9 @@ static uint32_t peep_rewrite(const Peep *p, size_t at, const uint32_t *fact) {
         const unsigned r = w >> field[k].shift & 31u;
         if (!(rename & field[k].flag) || r == 31) continue;
         const uint32_t have = fact[r];
-        const int word_store = field[k].flag == PEEP_RT && (w & 0x3b000000u) == 0x39000000u &&
+        const int word_store = field[k].flag == PEEP_RT &&
+                               ((w & 0x3b000000u) == 0x39000000u ||
+                                (w & 0x3b200c00u) == 0x38200800u) &&
                                (w >> 30) != 3u && !(w >> 22 & 3u);
         if (have & FACT_COPY || (have & FACT_WCOPY && (peep_word_operation(w) || word_store)))
             w = (w & ~(31u << field[k].shift)) | (have & 31u) << field[k].shift;
@@ -4489,11 +4512,14 @@ static void peep_dead(Peep *p) {
         const unsigned rd = w & 31u;
         const int pure =
             peep_small_constant(w, &to, &value) || peep_any_move(w, &to, &from, &wide) ||
+            ((w & 0x1f800000u) == 0x12800000u) ||                 /* movn, movz, movk */
+            ((w & 0x1f800000u) == 0x12000000u && (w >> 29 & 3u) != 3u) || /* and, orr, eor imm */
             ((w & 0x3f000000u) == 0x11000000u) ||                 /* add, sub imm */
             ((w & 0x3f200000u) == 0x0b000000u) ||                 /* add, sub reg */
             ((w & 0x1f000000u) == 0x0a000000u && (w >> 29 & 3u) != 3u) || /* and, orr, eor */
             ((w & 0x7fe00c00u) == 0x1a800000u) || ((w & 0x7fe00c00u) == 0x1a800400u) ||
-            ((w & 0x7f800000u) == 0x53000000u);                   /* ubfm */
+            ((w & 0x7f800000u) == 0x53000000u) ||                 /* ubfm */
+            ((w & 0x7f800000u) == 0x13000000u);                   /* sbfm */
         const uint32_t out = peep_after(p, at);
         if (pure && rd != 31u && !(out >> rd & 1u)) {
             peep_drop(p, at);
@@ -4640,7 +4666,8 @@ static void peep_vectors(Peep *p) {
             held = UINT32_MAX;
         } else if ((w & 0x0a000000u) == 0x08000000u) {
             /* Only an integer load, or a spill, is known to leave both alone. */
-            const int integer_load = (w & 0x3f000000u) == 0x39000000u && (w >> 22 & 3u);
+            const int integer_load = ((w & 0x3f000000u) == 0x39000000u ||
+                                      (w & 0x3f200c00u) == 0x38200800u) && (w >> 22 & 3u);
             const int spill = (w & 0x3f0003e0u) == 0x390003e0u;
             if (!integer_load && !spill) held = UINT32_MAX;
         }

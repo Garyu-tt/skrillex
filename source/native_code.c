@@ -119,8 +119,9 @@ __asm__(
     ".popsection\n");
 
 /* A block's table miss. In: x17 the machine, x9 the guest linear address, w10
- * what miss_handler calls info, x11 the block's x30. Out: x12 the host address,
- * or zero when the block has to leave. Every register that holds something the
+ * what miss_handler calls info, x11 the block's x30. Out: x16 what miss_handler
+ * returned, zero when the block has to leave, and x12 that less x9: the page's
+ * addend. Every register that holds something the
  * block still needs survives, so each access costs it six words and not the
  * whole save and restore. */
 __attribute__((visibility("hidden"))) void skr_aarch64_refill_stub(void);
@@ -131,7 +132,8 @@ __asm__(
     ".hidden skr_aarch64_refill_stub\n"
     ".type skr_aarch64_refill_stub,%function\n"
     "skr_aarch64_refill_stub:\n"
-    " sub sp,sp,#128\n"
+    " sub sp,sp,#144\n"
+    " str x9,[sp,#128]\n"
     " stp x3,x4,[sp]\n"
     " stp x5,x6,[sp,#16]\n"
     " stp x7,x8,[sp,#32]\n"
@@ -157,7 +159,12 @@ __asm__(
     " ldp x1,x2,[sp,#80]\n"
     " ldp x18,x0,[sp,#96]\n"
     " ldp x29,x30,[sp,#112]\n"
-    " add sp,sp,#128\n"
+    /* The block gets the page's addend, which the access adds to x9 itself,
+     * and in x16 whether there is one: an addend may well be zero. */
+    " ldr x9,[sp,#128]\n"
+    " mov x16,x12\n"
+    " sub x12,x12,x9\n"
+    " add sp,sp,#144\n"
     " ret\n"
     ".size skr_aarch64_refill_stub,.-skr_aarch64_refill_stub\n"
     ".popsection\n");
