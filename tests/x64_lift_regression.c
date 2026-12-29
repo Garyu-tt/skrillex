@@ -1150,7 +1150,8 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            !lift.memory_access.is_bit_string && !lift.memory_access.is_ram_only &&
            lift.memory_access.store_value == 0);
     assert(program->instruction_count == 0 && program->value_count == 0);
-    /* The same invalid-budget path must clear a stale memory plan for non-empty input. */
+    /* Invalid non-empty input must reset the entire result, not just its memory plan. */
+    memset(&lift, 0xa5, sizeof lift);
     lift.memory_access = (SkrX64MemoryAccess){
         .displacement = -0x2345, .base_register = 15, .index_register = 14,
         .scale_shift = 2, .width = 8, .is_store = 1, .data_register = 13,
