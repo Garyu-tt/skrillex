@@ -1696,6 +1696,13 @@ static void check_failed_register_lift_clears_result_metadata(void) {
                    lift.memory_access.displacement == 0 &&
                    lift.memory_access.store_value == 0);
             assert(program.instruction_count == 0 && program.value_count == 0);
+        } else {
+            /* The sweep must also retain a valid success control once capacity suffices. */
+            assert(status == USIR_STATUS_OK);
+            assert(lift.status == USIR_STATUS_OK);
+            assert(lift.instruction_count == 1 && lift.bytes_consumed == sizeof mov_rax_imm64);
+            assert(program.instruction_count == 1 && program.value_count > 0);
+            assert(lift.stop_offset == sizeof mov_rax_imm64 && !lift.needs_more);
         }
         usir_program_free(&program);
     }
