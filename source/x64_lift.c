@@ -1987,8 +1987,14 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
 emit_failed:
     result->status = program->status;
     usir_program_reset(program);
+    result->end = SKR_X64_LIFT_UNSUPPORTED;
     result->bytes_consumed = 0;
     result->instruction_count = 0;
+    result->stop_offset = 0;
+    result->stop_opcode = 0;
+    result->needs_more = 0;
+    result->fallthrough_pc = 0;
+    result->branch_pc = 0;
     result->memory_access = (SkrX64MemoryAccess){0};
     return result->status;
 }
