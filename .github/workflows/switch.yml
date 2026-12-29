@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'fix/linux-*', 'chat/**', 'qa/**']
   pull_request:
-    branches: [main, 'codex/**', 'mirbi/**']
+    branches: [main, 'fix/linux-*', 'chat/**', 'qa/**', 'codex/**', 'mirbi/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Universal stacked-branch filters
+        run: python3 tests/test_universal_branch_filters.py
       - name: Install SPIRV-Tools
         run: |
           sudo apt-get update
