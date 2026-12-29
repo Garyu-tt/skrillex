@@ -1182,11 +1182,14 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            !lift.memory_access.is_bit_string && !lift.memory_access.is_ram_only &&
            lift.memory_access.store_value == 0);
     assert(program->instruction_count == 0 && program->value_count == 0);
-    /* GS is forbidden at byte zero, so even truncated tails reject immediately. */
+    /* Prefix-only tails are incomplete; once ModRM identifies GS SARW, reject it. */
     for (size_t length = 1; length < sizeof gs_override; ++length) {
-        assert(skr_x64_lift_system_block(gs_override, length, pc, 1, program, &lift) ==
-               USIR_STATUS_UNSUPPORTED);
-        assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && !lift.needs_more &&
+        const UsirStatus status = skr_x64_lift_system_block(
+            gs_override, length, pc, 1, program, &lift);
+        assert(status == USIR_STATUS_UNSUPPORTED);
+        assert(lift.status == USIR_STATUS_UNSUPPORTED &&
+               lift.end == SKR_X64_LIFT_UNSUPPORTED &&
+               lift.needs_more == (length < 5) &&
                !lift.instruction_count && !lift.bytes_consumed &&
                lift.stop_offset == 0 && lift.stop_opcode == 0x65);
         assert(program->instruction_count == 0);
