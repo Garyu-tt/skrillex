@@ -1051,14 +1051,21 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         };
         unaligned.registers[0] = UINT64_C(0x80);
         unaligned.registers[2] = 1;
+        uint64_t unaligned_registers_before[32];
+        memcpy(unaligned_registers_before, unaligned.registers, sizeof unaligned_registers_before);
+        const uint64_t unaligned_flags_before = unaligned.flags;
+        const uint64_t unaligned_defined_before = unaligned.defined_flags;
         assert(usir_execute(program, &unaligned, NULL) == USIR_STATUS_OK);
         memcpy(&value, unaligned_ram, sizeof value);
         assert(value == UINT64_C(0x90) && unaligned.exited);
+        assert(unaligned.next_pc == pc + sizeof code);
+        assert(!memcmp(unaligned.registers, unaligned_registers_before,
+                       sizeof unaligned_registers_before));
+        assert((unaligned.flags & arithmetic_flags) == FLAG(PARITY));
+        assert((unaligned.flags & FLAG(DIRECTION)) == (unaligned_flags_before & FLAG(DIRECTION)));
+        assert(unaligned.defined_flags == unaligned_defined_before);
         assert(unaligned_storage[offset - 1] == UINT8_C(0xa5));
         assert(unaligned_storage[offset + sizeof(uint64_t)] == UINT8_C(0x5a));
-        assert((unaligned.flags & arithmetic_flags) == FLAG(PARITY));
-        assert(unaligned.defined_flags == ALL_FLAGS);
-        assert(unaligned.flags & FLAG(DIRECTION));
     }
 
     /* The projected GS offset is zero; a mapping starting at one must fault
