@@ -954,13 +954,15 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         .defined_flags = ALL_FLAGS,
         .memory = ram,
         .memory_size = sizeof ram,
-        .memory_base = UINT64_C(0x30588)
+        /* System-mode GS operands are projected to the isolated buffer at offset zero. */
+        .memory_base = 0
     };
     machine.registers[0] = UINT64_C(0x80);
     machine.registers[2] = 1;
     uint64_t before[32];
     memcpy(before, machine.registers, sizeof before);
     assert(skr_x64_memory_address(access, &machine) == UINT64_C(0x30588));
+    assert(usir_validate(program, NULL, 0) == USIR_STATUS_OK);
     assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
     memcpy(&value, ram, sizeof value);
     assert(value == UINT64_C(0x90) && machine.exited && machine.next_pc == pc + sizeof code);
