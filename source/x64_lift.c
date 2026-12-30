@@ -809,6 +809,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = rmw_group;
             decoded.memory_access.is_read_modify_write = rmw_group;
             decoded.memory_access.is_read_only_alu = !rmw_group;
+            decoded.memory_access.is_ram_only = system_dword_or_imm32;
             decoded.alu_uses_immediate = 1;
         } else {
             decoded.kind = X64_ALU_IMMEDIATE;
