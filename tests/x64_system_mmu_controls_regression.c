@@ -3339,6 +3339,28 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
+    /* Exercise architectural result/flag edges through both reference and native paths. */
+    static const struct { uint16_t input, output; uint64_t flags; } edges[] = {
+        {0x0000, 0x0000, UINT64_C(0x044)},
+        {0x0001, 0x0000, UINT64_C(0x045)},
+        {0x7fff, 0x3fff, UINT64_C(0x005)},
+        {0x8000, 0xc000, UINT64_C(0x084)},
+        {0xffff, 0xffff, UINT64_C(0x085)}
+    };
+    for (size_t i = 0; i < sizeof edges / sizeof edges[0]; ++i) {
+        write64(machine, DATA_PA + DATA_OFFSET, sentinel | edges[i].input);
+        state = before;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + 6);
+        assert((uint16_t)read64(machine, DATA_PA + DATA_OFFSET) == edges[i].output);
+        assert((state.rflags & arithmetic_mask) == edges[i].flags);
+        assert((state.rflags & RFLAGS_DF) == (before.rflags & RFLAGS_DF));
+        assert(state.defined_flags ==
+               (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    }
+
     /* The RAM-only contract rejects an MMIO mapping without calling the device. */
     const uint64_t device = UINT64_C(0x860000000);
     unsigned calls = 0;
