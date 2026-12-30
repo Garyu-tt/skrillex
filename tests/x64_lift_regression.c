@@ -884,7 +884,7 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
     assert(machine.exited && machine.next_pc == pc + sizeof code);
     assert(!memcmp(ram, (const uint8_t[]){0x5a, 0x90, 0x00, 0x00, 0x00, 0xa5}, sizeof ram));
     assert(!memcmp(before, machine.registers, sizeof before));
-    assert(machine.defined_flags == (ALL_FLAGS & ~(FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY))));
+    assert(machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
     assert((machine.flags & machine.defined_flags) == FLAG(DIRECTION));
 
     /* A failed checked read must not partially update the target or neighbors. */
