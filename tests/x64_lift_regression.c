@@ -1092,6 +1092,38 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     assert(out_of_bounds.flags == rejected_flags && out_of_bounds.defined_flags == ALL_FLAGS);
     assert(out_of_bounds.next_pc == rejected_next_pc);
 
+    /* A fault at an unaligned host RAM base must not publish partial state. */
+    for (size_t offset = 1; offset < _Alignof(uint64_t); ++offset) {
+        uint8_t *fault_ram = unaligned_storage + offset;
+        memset(unaligned_storage, 0xcc, sizeof unaligned_storage);
+        unaligned_storage[offset - 1] = UINT8_C(0xa5);
+        unaligned_storage[offset + sizeof(uint64_t)] = UINT8_C(0x5a);
+        const uint64_t fault_initial = UINT64_C(0x1122334455667788);
+        memcpy(fault_ram, &fault_initial, sizeof fault_initial);
+        UsirMachine fault = {
+            .flags = FLAG(DIRECTION) | FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(ZERO),
+            .defined_flags = ALL_FLAGS,
+            .memory = fault_ram,
+            .memory_size = sizeof(uint64_t),
+            .memory_base = 1
+        };
+        fault.registers[0] = UINT64_C(0x80);
+        fault.registers[2] = 1;
+        uint64_t fault_registers_before[32];
+        memcpy(fault_registers_before, fault.registers, sizeof fault_registers_before);
+        const uint64_t fault_flags_before = fault.flags;
+        const uint64_t fault_defined_before = fault.defined_flags;
+        const uint64_t fault_pc_before = fault.next_pc;
+        assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+        memcpy(&value, fault_ram, sizeof value);
+        assert(value == fault_initial && !fault.exited);
+        assert(!memcmp(fault.registers, fault_registers_before, sizeof fault_registers_before));
+        assert(fault.flags == fault_flags_before && fault.defined_flags == fault_defined_before);
+        assert(fault.next_pc == fault_pc_before);
+        assert(unaligned_storage[offset - 1] == UINT8_C(0xa5));
+        assert(unaligned_storage[offset + sizeof(uint64_t)] == UINT8_C(0x5a));
+    }
+
     static const struct { uint8_t bytes[10]; size_t length; } rejected[] = {
         {{0xf0, 0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 10}, /* LOCK */
         {{0x64, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 9}, /* FS */
