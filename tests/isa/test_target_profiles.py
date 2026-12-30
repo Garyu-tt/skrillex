@@ -170,6 +170,7 @@ def rejected_oversized():
 
 
 accepted("baseline", BASE)
+accepted("nfc-profile-id", {**copy.deepcopy(BASE), "profile_id": "tegra-café"})
 accepted_disjoint_extension_classes()
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
@@ -205,6 +206,8 @@ rejected("blank-catalog-name", lambda p: p["source_isa"].update(catalog="  "))
 rejected("format-control-catalog-name", lambda p: p["source_isa"].update(catalog="x86-catalog\u200b"))
 rejected("bidi-control-catalog-revision", lambda p: p["source_isa"].update(catalog_revision="rev\u202e1"))
 rejected("padded-catalog-revision", lambda p: p["source_isa"].update(catalog_revision=" revision "))
+rejected("non-nfc-catalog-name", lambda p: p["source_isa"].update(catalog="x86-cafe\u0301"))
+rejected("non-nfc-catalog-revision", lambda p: p["source_isa"].update(catalog_revision="rev-e\u0301"))
 rejected("list-catalog-scope", lambda p: p["source_isa"].update(catalog_scope=[]))
 rejected("object-catalog-scope", lambda p: p["source_isa"].update(catalog_scope={}))
 rejected("null-target-object", lambda p: p.update(target_cpu=None))
