@@ -962,8 +962,8 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         .defined_flags = ALL_FLAGS,
         .memory = ram,
         .memory_size = sizeof ram,
-        /* Map the isolated buffer at the decoded GS effective address. */
-        .memory_base = UINT64_C(0x30588)
+        /* GS is projected to guest offset zero by lift_memory(). */
+        .memory_base = 0
     };
     machine.registers[0] = UINT64_C(0x80);
     machine.registers[2] = 1;
@@ -981,14 +981,14 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     assert((machine.flags & arithmetic_flags) == FLAG(PARITY));
     assert(machine.flags & FLAG(DIRECTION));
 
-    /* A buffer that starts one byte after the decoded address must fail the
-     * first staged read; no register, flag or memory state may be published. */
+    /* The projected GS offset is zero; a mapping starting at one must fault
+     * on the first staged read without publishing register, flag or memory state. */
     UsirMachine out_of_bounds = {
         .flags = FLAG(DIRECTION) | FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(ZERO),
         .defined_flags = ALL_FLAGS,
         .memory = ram,
         .memory_size = sizeof ram,
-        .memory_base = UINT64_C(0x30589)
+        .memory_base = 1
     };
     out_of_bounds.registers[0] = UINT64_C(0x80);
     out_of_bounds.registers[2] = 1;
