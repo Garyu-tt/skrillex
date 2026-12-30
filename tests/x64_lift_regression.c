@@ -1004,6 +1004,28 @@ static void check_system_memory_sar_word(UsirProgram *program) {
     assert(result.memory_access.base_register == 12 &&
            result.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER &&
            result.memory_access.displacement == 0x1c);
+    static const uint8_t wrong_displacements[][6] = {
+        {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x00},
+        {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1d},
+        {0x66, 0x41, 0xd1, 0x7c, 0x24, 0xe4}
+    };
+    UsirProgram rejected_program;
+    usir_program_init(&rejected_program);
+    for (size_t index = 0;
+         index < sizeof wrong_displacements / sizeof wrong_displacements[0];
+         ++index) {
+        SkrX64LiftResult rejected;
+        assert(skr_x64_lift_system_block(wrong_displacements[index],
+                                         sizeof wrong_displacements[index],
+                                         pc, 1, &rejected_program, &rejected) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(rejected.status == USIR_STATUS_UNSUPPORTED &&
+               rejected.end == SKR_X64_LIFT_UNSUPPORTED &&
+               !rejected.bytes_consumed && !rejected.instruction_count &&
+               !rejected_program.instruction_count &&
+               !rejected_program.value_count);
+    }
+    usir_program_free(&rejected_program);
 }
 
 int main(void) {
