@@ -15,7 +15,7 @@ UNDEFINED = object()
 def reference_shift_double(
     direction: str, width: int, destination: int, source: int, raw_count: int
 ) -> dict[str, object]:
-    if direction not in {"left", "right"}:
+    if not isinstance(direction, str) or direction not in {"left", "right"}:
         raise ValueError("direction must be left or right")
     if width not in {16, 32}:
         raise ValueError("only legacy 16/32-bit operands are in scope")
@@ -81,6 +81,12 @@ class LegacyDoubleShiftReferenceTests(unittest.TestCase):
                     with self.subTest(direction=direction, width=width, raw=raw):
                         result = reference_shift_double(direction, width, 0x8123, 0x4567, raw)
                         self.assertEqual(result["count"], raw & 0x1F)
+
+    def test_direction_rejects_non_string_values(self) -> None:
+        for direction in (None, True, False, 1, 1.5, [], {}):
+            with self.subTest(direction=direction):
+                with self.assertRaises(ValueError):
+                    reference_shift_double(direction, 16, 0x1234, 0x5678, 1)  # type: ignore[arg-type]
 
     def test_raw_count_rejects_values_outside_unsigned_byte(self) -> None:
         for raw in (-1, 256, 1.5, True, False, "1", None):
