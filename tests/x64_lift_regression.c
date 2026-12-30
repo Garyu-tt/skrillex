@@ -787,8 +787,13 @@ static void check_system_sarw_memory(UsirProgram *program) {
     static const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint64_t pc = UINT64_C(0xffffffff81462c14);
     SkrX64LiftResult result;
-    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
-           USIR_STATUS_OK);
+    UsirStatus sarw_status = skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result);
+    if (sarw_status != USIR_STATUS_OK)
+        fprintf(stderr, "SARW diagnostic: status=%d end=%d needs_more=%u count=%zu bytes=%zu stop=%02x/%zu mem_width=%u\\n",
+                (int)sarw_status, (int)result.end, result.needs_more,
+                result.instruction_count, result.bytes_consumed, result.stop_opcode,
+                result.stop_offset, result.memory_access.width);
+    assert(sarw_status == USIR_STATUS_OK);
     assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
            result.instruction_count == 1 && result.bytes_consumed == sizeof code);
     const SkrX64MemoryAccess *access = &result.memory_access;
