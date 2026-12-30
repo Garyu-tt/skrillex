@@ -968,7 +968,9 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     assert(value == UINT64_C(0x90) && machine.exited && machine.next_pc == pc + sizeof code);
     assert(!memcmp(before, machine.registers, sizeof before));
     assert(machine.defined_flags == ALL_FLAGS);
-    assert((machine.flags & ALL_FLAGS) == (FLAG(SIGN) | FLAG(PARITY)));
+    const uint64_t arithmetic_flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY) |
+                                     FLAG(ZERO) | FLAG(SIGN) | FLAG(PARITY);
+    assert((machine.flags & arithmetic_flags) == FLAG(PARITY));
     assert(machine.flags & FLAG(DIRECTION));
 
     static const struct { uint8_t bytes[10]; size_t length; } rejected[] = {
