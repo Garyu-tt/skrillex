@@ -891,7 +891,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
             if (gs_qword_add && (modrm & 0xc7u) != 0x05u) {
                 /* The one observed non-RIP form is GS:[RDX*8+disp32], RAX. */
-                if (modrm != 0x04u) return DECODE_UNSUPPORTED;
+                if (rex != 0x48u || modrm != 0x04u) return DECODE_UNSUPPORTED;
                 if (position == size) return DECODE_INCOMPLETE;
                 if (code[position] != 0xd5u) return DECODE_UNSUPPORTED;
             }
