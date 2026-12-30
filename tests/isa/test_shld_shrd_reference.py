@@ -110,6 +110,34 @@ class LegacyDoubleShiftReferenceTests(unittest.TestCase):
                                 self.assertEqual(result["flags"]["PF"],
                                                  (expected & 0xFF).bit_count() % 2 == 0)
 
+    def test_one_hot_and_one_cold_basis_matches_bit_window(self) -> None:
+        for direction in ("left", "right"):
+            for width in (16, 32):
+                mask = (1 << width) - 1
+                for bit in range(width):
+                    for destination, source in (
+                        (1 << bit, 0),
+                        (mask ^ (1 << bit), mask),
+                        (0, 1 << bit),
+                        (mask, mask ^ (1 << bit)),
+                    ):
+                        for count in range(1, min(width, 31) + 1):
+                            with self.subTest(direction=direction, width=width, bit=bit,
+                                              destination=destination, source=source, count=count):
+                                actual = reference_shift_double(
+                                    direction, width, destination, source, count
+                                )
+                                if direction == "left":
+                                    window = (destination << width) | source
+                                    expected = ((window << count) >> width) & mask
+                                    expected_cf = (window >> (2 * width - count)) & 1
+                                else:
+                                    window = (source << width) | destination
+                                    expected = (window >> count) & mask
+                                    expected_cf = (window >> (count - 1)) & 1
+                                self.assertEqual(actual["result"], expected)
+                                self.assertEqual(actual["flags"]["CF"], expected_cf)
+
     def test_zero_count_preserves_destination_and_flags(self) -> None:
         for direction in ("left", "right"):
             for width in (16, 32):
