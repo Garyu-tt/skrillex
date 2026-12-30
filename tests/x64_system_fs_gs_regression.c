@@ -659,7 +659,7 @@ static void verify_gs_qword_add(SkrX64RunMode mode) {
     assert(result.instructions == 1 && state.rip == before.rip + sizeof gs_qword_add);
     assert(result.memory_address == linear && result.memory_width == 8);
     assert(read64(machine, physical) == UINT64_C(0x90));
-    assert(state.rflags == ((before.rflags & ~UINT64_C(0x8d5)) | UINT64_C(0x84)));
+    assert(state.rflags == ((before.rflags & ~UINT64_C(0x8d5)) | UINT64_C(0x04)));
     assert(state.defined_flags == before.defined_flags);
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     assert(read64(machine, leaf_address(GS_VA)) ==
