@@ -23,7 +23,8 @@ enum {
     KERNEL_GS_DEC = KERNEL_GS_INC + 0x0f,
     KERNEL_FS_INC = 0x268,
     KERNEL_FS_DEC = 0x270,
-    KERNEL_SIZE = KERNEL_FS_DEC + 6,
+    KERNEL_GS_ADD = KERNEL_FS_DEC + 6,
+    KERNEL_SIZE = KERNEL_GS_ADD + 9,
     GS_INC_DISPLACEMENT = 0x28fcd1f,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
@@ -125,6 +126,7 @@ static const uint8_t gs_inc[] = {0x65, 0xff, 0x05, 0x1f, 0xcd, 0x8f, 0x02};
 static const uint8_t gs_dec[] = {0x65, 0xff, 0x0d, 0x10, 0xcd, 0x8f, 0x02};
 static const uint8_t fs_inc[] = {0x64, 0x48, 0xff, 0x44, 0xb7, 0x24}; /* inc qword fs:[rdi+rsi*4+0x24] */
 static const uint8_t fs_dec[] = {0x64, 0x48, 0xff, 0x4c, 0xb7, 0x24}; /* dec qword fs:[rdi+rsi*4+0x24] */
+static const uint8_t gs_qword_add[] = {0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00};
 
 static const uint8_t cache_loop[] = {
     0x65, 0x4c, 0x8b, 0x43, 0x2c, /* mov r8,gs:[rbx+0x2c] */
@@ -220,6 +222,7 @@ static void build_kernel(Program *program) {
     memcpy(program->code + KERNEL_GS_DEC, gs_dec, sizeof gs_dec);
     memcpy(program->code + KERNEL_FS_INC, fs_inc, sizeof fs_inc);
     memcpy(program->code + KERNEL_FS_DEC, fs_dec, sizeof fs_dec);
+    memcpy(program->code + KERNEL_GS_ADD, gs_qword_add, sizeof gs_qword_add);
 }
 
 static size_t index_offset(uint64_t linear, unsigned shift) {
@@ -617,6 +620,68 @@ static void verify_segment_memory_inc_dec_faults(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(GS_VA)) == lapic_leaf);
 }
 
+static void verify_gs_qword_add(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t linear = GS_VA + SEGMENT_OFFSET + DATA_OFFSET;
+    const uint64_t physical = GS_PA + SEGMENT_OFFSET + DATA_OFFSET;
+    const uint64_t operand_offset = UINT64_C(0x30580) + 8;
+    const uint64_t writable_leaf = GS_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    write64(machine, physical, UINT64_C(0x10));
+    write64(machine, IDT_PA + PF_VECTOR * 16, 0);
+    write64(machine, leaf_address(GS_VA), GS_PA | PTE_PRESENT | PTE_NX);
+
+    SkrX64SystemState state = segment_inc_dec_state(KERNEL_GS_ADD);
+    state.registers[0] = UINT64_C(0x80);
+    state.registers[2] = 1;
+    state.segment_bases.gs = linear - operand_offset;
+    assert(state.segment_bases.gs && state.segment_bases.gs != state.segment_bases.fs);
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+
+    /* A denied GS write must fault before publishing flags or memory. */
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && result.interrupt_vector == PF_VECTOR);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT &&
+           result.mmu.linear_address == linear &&
+           result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
+    assert(result.memory_address == linear && result.memory_width == 8);
+    assert(state.rip == before.rip && state.rflags == before.rflags &&
+           state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, physical) == UINT64_C(0x10));
+    assert(read64(machine, leaf_address(GS_VA)) == (GS_PA | PTE_PRESENT | PTE_NX));
+
+    /* Retry the same instruction after granting the page write permission. */
+    write64(machine, leaf_address(GS_VA), writable_leaf);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == before.rip + sizeof gs_qword_add);
+    assert(result.memory_address == linear && result.memory_width == 8);
+    assert(read64(machine, physical) == UINT64_C(0x90));
+    assert(state.rflags == ((before.rflags & ~UINT64_C(0x8d5)) | UINT64_C(0x04)));
+    assert(state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(GS_VA)) ==
+           (writable_leaf | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    /* The exact System form is RAM-only: a device mapping must not be called. */
+    state = segment_inc_dec_state(KERNEL_GS_ADD);
+    state.registers[0] = UINT64_C(0x80);
+    state.registers[2] = 1;
+    state.segment_bases.gs = linear - operand_offset;
+    write64(machine, leaf_address(GS_VA),
+            SKR_X64_LAPIC_BASE | PTE_PRESENT | PTE_WRITE | PTE_NX);
+    const SkrX64SystemState mmio_before = state;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(!result.instructions && !result.mmio_accesses &&
+           result.memory_status == SKR_MACHINE_NOT_RAM);
+    assert(result.memory_address == linear && result.memory_width == 8);
+    assert(state.rip == mmio_before.rip && state.rflags == mmio_before.rflags);
+    assert(!memcmp(state.registers, mmio_before.registers, sizeof state.registers));
+}
+
 static void verify_noncanonical_bases(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -670,6 +735,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_segment_fault(mode);
     verify_segment_memory_inc_dec(mode);
     verify_segment_memory_inc_dec_faults(mode);
+    verify_gs_qword_add(mode);
     verify_noncanonical_bases(mode);
     verify_swapgs_cache_reuse(mode);
 }
@@ -682,5 +748,6 @@ int main(void) {
         puts("AMD64 system -> AArch64 -> guest FS/GS, SWAPGS and SYSRETQ: PASS");
     }
     puts("AMD64 FS/GS memory INC/DEC, carry, split faults and MMIO: PASS");
+    puts("AMD64 System GS qword ADD, precise RAM RMW, fault/retry and MMIO refusal: PASS");
     return 0;
 }
