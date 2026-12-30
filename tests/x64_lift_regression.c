@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 
 #define FLAG(flag) (UINT64_C(1) << USIR_FLAG_##flag)
@@ -1031,6 +1032,32 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         assert(edge.flags & FLAG(DIRECTION));
     }
 
+    /* Force, rather than merely hope for, an unaligned host RAM mapping. */
+    _Alignas(uint64_t) uint8_t unaligned_storage[sizeof(uint64_t) + 2];
+    uint8_t *unaligned_ram = unaligned_storage + 1;
+    assert(((uintptr_t)unaligned_ram % _Alignof(uint64_t)) != 0);
+    unaligned_storage[0] = UINT8_C(0xa5);
+    unaligned_storage[sizeof(uint64_t) + 1] = UINT8_C(0x5a);
+    uint64_t unaligned_initial = UINT64_C(0x10);
+    memcpy(unaligned_ram, &unaligned_initial, sizeof unaligned_initial);
+    UsirMachine unaligned = {
+        .flags = ALL_FLAGS,
+        .defined_flags = ALL_FLAGS,
+        .memory = unaligned_ram,
+        .memory_size = sizeof(uint64_t),
+        .memory_base = 0
+    };
+    unaligned.registers[0] = UINT64_C(0x80);
+    unaligned.registers[2] = 1;
+    assert(usir_execute(program, &unaligned, NULL) == USIR_STATUS_OK);
+    memcpy(&value, unaligned_ram, sizeof value);
+    assert(value == UINT64_C(0x90) && unaligned.exited);
+    assert(unaligned_storage[0] == UINT8_C(0xa5));
+    assert(unaligned_storage[sizeof(uint64_t) + 1] == UINT8_C(0x5a));
+    assert((unaligned.flags & arithmetic_flags) == FLAG(PARITY));
+    assert(unaligned.defined_flags == ALL_FLAGS);
+    assert(unaligned.flags & FLAG(DIRECTION));
+
     /* The projected GS offset is zero; a mapping starting at one must fault
      * on the first staged read without publishing register, flag or memory state. */
     UsirMachine out_of_bounds = {
@@ -1046,6 +1073,7 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     memcpy(rejected_registers, out_of_bounds.registers, sizeof rejected_registers);
     const uint64_t rejected_flags = out_of_bounds.flags;
     const uint64_t rejected_next_pc = out_of_bounds.next_pc;
+    memcpy(&value, ram, sizeof value);
     const uint64_t rejected_memory = value;
     assert(usir_execute(program, &out_of_bounds, NULL) == USIR_STATUS_MEMORY_FAULT);
     memcpy(&value, ram, sizeof value);
