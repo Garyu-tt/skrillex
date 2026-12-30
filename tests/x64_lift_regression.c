@@ -992,7 +992,12 @@ static void check_system_gs_qword_add(UsirProgram *program) {
          FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(SIGN) | FLAG(PARITY)},
         {UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000000), UINT64_C(0),
          FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(ZERO) | FLAG(PARITY)},
-        {UINT64_C(0x0f), UINT64_C(1), UINT64_C(0x10), FLAG(AUXILIARY)}
+        {UINT64_C(0x0f), UINT64_C(1), UINT64_C(0x10), FLAG(AUXILIARY)},
+        {UINT64_C(2), UINT64_C(0), UINT64_C(2), 0},
+        {UINT64_C(0x7f), UINT64_C(1), UINT64_C(0x80),
+         FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(SIGN)},
+        {UINT64_C(0xfffffffffffffffe), UINT64_C(1), UINT64_MAX,
+         FLAG(SIGN) | FLAG(PARITY)}
     };
     for (size_t i = 0; i < sizeof flag_edges / sizeof flag_edges[0]; ++i) {
         const AluExpected expected = oracle(ADD, 64, flag_edges[i].lhs, flag_edges[i].rhs);
