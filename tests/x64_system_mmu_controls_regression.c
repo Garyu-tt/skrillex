@@ -3340,6 +3340,7 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
     /* Exercise architectural result/flag edges through both reference and native paths. */
+    /* CF is source bit 0; SZP are derived from the 16-bit result. */
     static const struct { uint16_t input, output; uint64_t flags; } edges[] = {
         {0x0000, 0x0000, UINT64_C(0x044)},
         {0x0001, 0x0000, UINT64_C(0x045)},
