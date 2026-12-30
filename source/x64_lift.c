@@ -64,6 +64,7 @@ typedef struct DecodedInstruction {
     unsigned add_exchange;
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
+    unsigned memory_shift;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
@@ -687,8 +688,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     } else if (opcode == 0xc1 || opcode == 0xd1 || opcode == 0xd3) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
         const unsigned operation = (modrm & 0xf8u);
+        const int to_memory = (modrm >> 6) != 3u;
+        const int memory_sarw = system_mode && operand16 && !address32 && !locked &&
+                                !(rex & 8u) && segment == SKR_X64_ADDRESS_FLAT &&
+                                opcode == 0xd1 && to_memory && operation == 0xf8u;
+        if (to_memory && !memory_sarw) return DECODE_UNSUPPORTED;
         decoded.destination = (modrm & 7u) | rm_extension;
         if ((opcode == 0xc1 || (system_mode && opcode == 0xd1 && decoded.width == 64)) &&
             (operation == 0xc0u || operation == 0xc8u)) {
@@ -701,9 +706,26 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             goto complete;
         }
         const int word_shr = system_mode && decoded.width == 16 &&
-                             opcode == 0xc1 && (modrm >> 6) == 3u && operation == 0xe8u;
-        if ((operand16 && !word_shr) || (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
+                             opcode == 0xc1 && operation == 0xe8u;
+        if ((operand16 && !word_shr && !memory_sarw) ||
+            (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
             return DECODE_UNSUPPORTED;
+        if (memory_sarw) {
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.width = 16;
+            decoded.operation = USIR_OP_ASHR;
+            decoded.immediate = 1;
+            decoded.memory_shift = 1;
+            decoded.memory_access.width = 2;
+            decoded.memory_access.segment = SKR_X64_ADDRESS_FLAT;
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.is_read_modify_write = 1;
+            decoded.memory_access.is_ram_only = 1;
+            goto complete;
+        }
         decoded.kind = X64_SHIFT;
         decoded.operation = operation == 0xe0u ? USIR_OP_SHL
                             : operation == 0xe8u ? USIR_OP_LSHR : USIR_OP_ASHR;
@@ -1184,6 +1206,30 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         prior = usir_emit_value(
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
+        if (instruction->memory_shift) {
+            const UsirValue one = constant(program, 16, 1);
+            const UsirValue shifted = binary(program, USIR_OP_ASHR, 16, prior, one);
+            const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT,
+                                                    usir_type_integer(1), &prior, 1, 0, 0);
+            const UsirValue zero = constant(program, 16, 0);
+            const UsirValue zero_flag = binary(program, USIR_OP_ICMP_EQ, 1, shifted, zero);
+            const UsirValue sign_flag = usir_emit_value(program, USIR_OP_EXTRACT_BIT,
+                                                        usir_type_integer(1), &shifted, 1, 15, 0);
+            const UsirValue parity_flag = usir_emit_value(program, USIR_OP_PARITY8,
+                                                          usir_type_integer(1), &shifted, 1, 0, 0);
+            const UsirValue overflow = constant(program, 1, 0);
+            if (!prior || !shifted || !carry || !zero_flag || !sign_flag || !parity_flag ||
+                !overflow || !set_flag(program, USIR_FLAG_CARRY, carry) ||
+                !set_flag(program, USIR_FLAG_OVERFLOW, overflow) ||
+                !set_flag(program, USIR_FLAG_ZERO, zero_flag) ||
+                !set_flag(program, USIR_FLAG_SIGN, sign_flag) ||
+                !set_flag(program, USIR_FLAG_PARITY, parity_flag) ||
+                usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
+                                 USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
+                return 0;
+            UsirValue store[] = {address, shifted};
+            return usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
+        }
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source);
         if (access->is_bit_string || instruction->memory_bit_immediate)
