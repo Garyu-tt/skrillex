@@ -1004,6 +1004,27 @@ static void check_system_memory_sar_word(UsirProgram *program) {
     assert(result.memory_access.base_register == 12 &&
            result.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER &&
            result.memory_access.displacement == 0x1c);
+    /* The Linux replay exception is deliberately one exact System form.
+     * Nearby encodings must remain rejected without emitting partial USIR. */
+    static const uint8_t unsupported[][8] = {
+        {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c, 0x00}, /* LOCK */
+        {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c, 0x00}, /* FS */
+        {0x65, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c, 0x00}, /* GS */
+        {0x66, 0x49, 0xd1, 0x7c, 0x24, 0x1c, 0x00},       /* REX.W */
+        {0x66, 0x41, 0xd1, 0x74, 0x24, 0x1c, 0x00},       /* /6 SHR */
+        {0x66, 0x41, 0xd1, 0x6c, 0x24, 0x1c, 0x00},       /* /5 SHR */
+        {0x66, 0x41, 0xd1, 0x3c, 0x24, 0x1c, 0x00},       /* valid x86 /7, but out-of-scope mod=00 SIB addressing (no disp8) */
+    };
+    static const size_t lengths[] = {7, 7, 7, 6, 7, 7, 7};
+    for (size_t index = 0; index < sizeof lengths / sizeof lengths[0]; ++index) {
+        usir_program_init(program);
+        memset(&result, 0xa5, sizeof result);
+        const UsirStatus status = skr_x64_lift_system_block(
+            unsupported[index], lengths[index], pc, 1, program, &result);
+        assert(status == USIR_STATUS_UNSUPPORTED);
+        assert(!result.instruction_count && !program->instruction_count &&
+               !program->value_count);
+    }
 }
 
 int main(void) {
