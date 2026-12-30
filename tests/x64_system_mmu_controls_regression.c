@@ -3344,6 +3344,10 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     static const struct { uint16_t input, output; uint64_t flags; } edges[] = {
         {0x0000, 0x0000, UINT64_C(0x044)},
         {0x0001, 0x0000, UINT64_C(0x045)},
+        {0x0002, 0x0001, UINT64_C(0x000)}, /* odd parity, CF clear */
+        {0x0003, 0x0001, UINT64_C(0x001)}, /* odd parity, CF set */
+        {0x00fe, 0x007f, UINT64_C(0x000)}, /* seven low-byte bits set */
+        {0x00ff, 0x007f, UINT64_C(0x001)},
         {0x7fff, 0x3fff, UINT64_C(0x005)},
         {0x8000, 0xc000, UINT64_C(0x084)},
         {0xffff, 0xffff, UINT64_C(0x085)}
