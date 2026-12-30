@@ -1004,28 +1004,37 @@ static void check_system_memory_sar_word(UsirProgram *program) {
     assert(result.memory_access.base_register == 12 &&
            result.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER &&
            result.memory_access.displacement == 0x1c);
-    static const uint8_t wrong_displacements[][6] = {
-        {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x00},
-        {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1d},
-        {0x66, 0x41, 0xd1, 0x7c, 0x24, 0xe4}
+    static const struct {
+        uint8_t code[6];
+        int64_t displacement;
+    } displacement_cases[] = {
+        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0x00}, 0},
+        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1d}, 29},
+        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0xe4}, -28}
     };
-    UsirProgram rejected_program;
-    usir_program_init(&rejected_program);
     for (size_t index = 0;
-         index < sizeof wrong_displacements / sizeof wrong_displacements[0];
+         index < sizeof displacement_cases / sizeof displacement_cases[0];
          ++index) {
-        SkrX64LiftResult rejected;
-        assert(skr_x64_lift_system_block(wrong_displacements[index],
-                                         sizeof wrong_displacements[index],
-                                         pc, 1, &rejected_program, &rejected) ==
-               USIR_STATUS_UNSUPPORTED);
-        assert(rejected.status == USIR_STATUS_UNSUPPORTED &&
-               rejected.end == SKR_X64_LIFT_UNSUPPORTED &&
-               !rejected.bytes_consumed && !rejected.instruction_count &&
-               !rejected_program.instruction_count &&
-               !rejected_program.value_count);
+        UsirProgram displacement_program;
+        usir_program_init(&displacement_program);
+        SkrX64LiftResult displacement_result;
+        assert(skr_x64_lift_system_block(displacement_cases[index].code,
+                                         sizeof displacement_cases[index].code,
+                                         pc, 1, &displacement_program,
+                                         &displacement_result) == USIR_STATUS_OK);
+        assert(displacement_result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+               displacement_result.bytes_consumed == sizeof displacement_cases[index].code &&
+               displacement_result.instruction_count == 1 &&
+               displacement_result.memory_access.width == 2 &&
+               displacement_result.memory_access.base_register == 12 &&
+               displacement_result.memory_access.index_register ==
+                   SKR_X64_NO_ADDRESS_REGISTER &&
+               displacement_result.memory_access.displacement ==
+                   displacement_cases[index].displacement &&
+               displacement_result.memory_access.is_read_modify_write &&
+               displacement_result.memory_access.is_shift);
+        usir_program_free(&displacement_program);
     }
-    usir_program_free(&rejected_program);
 }
 
 int main(void) {
