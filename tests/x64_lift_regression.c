@@ -994,8 +994,8 @@ static void check_system_gs_qword_add(UsirProgram *program) {
          FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(ZERO) | FLAG(PARITY)},
         {UINT64_C(0x0f), UINT64_C(1), UINT64_C(0x10), FLAG(AUXILIARY)},
         {UINT64_C(2), UINT64_C(0), UINT64_C(2), 0},
-        {UINT64_C(0x7f), UINT64_C(1), UINT64_C(0x80),
-         FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(SIGN)},
+        {UINT64_C(0x7fffffffffffff7f), UINT64_C(1), UINT64_C(0x7fffffffffffff80),
+         FLAG(AUXILIARY)},
         {UINT64_C(0xfffffffffffffffe), UINT64_C(1), UINT64_MAX,
          FLAG(SIGN) | FLAG(PARITY)}
     };
