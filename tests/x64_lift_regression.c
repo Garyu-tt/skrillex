@@ -1096,6 +1096,44 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     assert(out_of_bounds.memory == rejected_memory_pointer);
     assert(out_of_bounds.memory_size == rejected_memory_size);
 
+    /* Descriptor and guest state must also remain intact for every host alignment. */
+    _Alignas(uint64_t) uint8_t fault_storage[sizeof(uint64_t) + _Alignof(uint64_t) + 2];
+    for (size_t offset = 1; offset < _Alignof(uint64_t); ++offset) {
+        uint8_t *fault_ram = fault_storage + offset;
+        memset(fault_storage, 0xcc, sizeof fault_storage);
+        fault_storage[offset - 1] = UINT8_C(0xa5);
+        fault_ram[sizeof(uint64_t)] = UINT8_C(0x5a);
+        uint64_t initial_value = UINT64_C(0x1122334455667788);
+        memcpy(fault_ram, &initial_value, sizeof initial_value);
+        UsirMachine aligned_fault = {
+            .flags = rejected_flags,
+            .defined_flags = ALL_FLAGS,
+            .memory = fault_ram,
+            .memory_size = sizeof(uint64_t),
+            .memory_base = 1
+        };
+        aligned_fault.registers[0] = UINT64_C(0x80);
+        aligned_fault.registers[2] = 1;
+        uint64_t registers_before[32];
+        memcpy(registers_before, aligned_fault.registers, sizeof registers_before);
+        const uint64_t flags_before = aligned_fault.flags;
+        const uint64_t defined_before = aligned_fault.defined_flags;
+        const uint64_t pc_before = aligned_fault.next_pc;
+        const uint8_t *const memory_before = aligned_fault.memory;
+        const size_t size_before = aligned_fault.memory_size;
+        assert(usir_execute(program, &aligned_fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(!aligned_fault.exited && aligned_fault.memory == memory_before &&
+               aligned_fault.memory_size == size_before);
+        assert(aligned_fault.flags == flags_before &&
+               aligned_fault.defined_flags == defined_before &&
+               aligned_fault.next_pc == pc_before);
+        assert(!memcmp(registers_before, aligned_fault.registers, sizeof registers_before));
+        memcpy(&value, fault_ram, sizeof value);
+        assert(value == initial_value);
+        assert(fault_storage[offset - 1] == UINT8_C(0xa5));
+        assert(fault_ram[sizeof(uint64_t)] == UINT8_C(0x5a));
+    }
+
     static const struct { uint8_t bytes[10]; size_t length; } rejected[] = {
         {{0xf0, 0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 10}, /* LOCK */
         {{0x64, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 9}, /* FS */
