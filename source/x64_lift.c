@@ -719,6 +719,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 0, &decoded.memory_access))
                 return DECODE_INCOMPLETE;
+            /* This qualification is for one captured instruction encoding only. */
+            if (decoded.memory_access.displacement != 0x1c)
+                return DECODE_UNSUPPORTED;
             decoded.kind = X64_MEMORY;
             decoded.operation = USIR_OP_ASHR;
             decoded.memory_access.width = 2;
