@@ -4,7 +4,7 @@ Status: reference note for the bounded 16/32-bit legacy batch in PR #2059. This 
 
 ## Count handling
 
-For the initial non-64-bit 16/32-bit scope, both immediate and CL count forms use the low five count bits (count & 0x1f). The source of the count does not change this mask.
+For the selected legacy 16/32-bit operand-size forms, both immediate and CL count forms use the low five count bits (count & 0x1f). This is an operand-size rule, not a claim that the instruction executes only outside long mode: in 64-bit mode, the default operand size is 32 bits and an operand-size override selects 16 bits; those forms still use the five-bit count mask. REX.W 64-bit forms are excluded from this batch. The source of the count does not change this mask.
 
 - Effective count 0: no operation; destination and flags are unchanged.
 - 16-bit operand, effective count 1..16: defined result path.
