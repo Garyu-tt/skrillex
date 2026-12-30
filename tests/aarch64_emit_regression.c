@@ -1590,6 +1590,36 @@ static void stateful_narrow_ashr_fixture(void) {
     usir_program_free(&program);
 }
 
+static void stateful_narrow_non_ashr_rejection_fixture(void) {
+    const UsirOpcode rejected[] = {USIR_OP_SHL, USIR_OP_LSHR};
+    const UsirType i16 = usir_type_integer(16);
+    for (size_t index = 0; index < sizeof rejected / sizeof rejected[0]; ++index) {
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+                                          i16, NULL, 0, 0, 0);
+        UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+                                          i16, NULL, 0, 0, 1);
+        assert(input && count);
+        UsirValue shifted = binary(&program, rejected[index], i16, input, count);
+        assert(shifted);
+        assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE,
+                                &shifted, 1, 0, 2) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+        assert(usir_validate(&program, NULL, 0) == USIR_STATUS_OK);
+
+        uint8_t output[128];
+        memset(output, 0xa5, sizeof output);
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(&program, output, sizeof output,
+                                        &result) == SKR_AARCH64_EMIT_UNSUPPORTED_TYPE);
+        assert(result.failing_opcode == rejected[index]);
+        for (size_t byte = 0; byte < sizeof output; ++byte)
+            assert(output[byte] == 0xa5);
+        usir_program_free(&program);
+    }
+}
+
 int main(void) {
     scalar_i32_fixture();
     scalar_i64_fixture();
@@ -1603,6 +1633,7 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
     stateful_narrow_ashr_fixture();
+    stateful_narrow_non_ashr_rejection_fixture();
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();
