@@ -981,6 +981,40 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     assert((machine.flags & arithmetic_flags) == FLAG(PARITY));
     assert(machine.flags & FLAG(DIRECTION));
 
+    /* Exercise ADD's carry, signed overflow, auxiliary carry, zero, sign and
+       parity boundaries through the same lifted GS memory operation. */
+    static const struct {
+        uint64_t lhs, rhs, result, arithmetic_flags;
+    } flag_edges[] = {
+        {UINT64_MAX, UINT64_C(1), UINT64_C(0),
+         FLAG(CARRY) | FLAG(AUXILIARY) | FLAG(ZERO) | FLAG(PARITY)},
+        {UINT64_C(0x7fffffffffffffff), UINT64_C(1), UINT64_C(0x8000000000000000),
+         FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(SIGN) | FLAG(PARITY)},
+        {UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000000), UINT64_C(0),
+         FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(ZERO) | FLAG(PARITY)},
+        {UINT64_C(0x0f), UINT64_C(1), UINT64_C(0x10), FLAG(AUXILIARY)}
+    };
+    for (size_t i = 0; i < sizeof flag_edges / sizeof flag_edges[0]; ++i) {
+        uint64_t initial = flag_edges[i].lhs;
+        memcpy(ram, &initial, sizeof initial);
+        UsirMachine edge = {
+            .flags = ALL_FLAGS,
+            .defined_flags = ALL_FLAGS,
+            .memory = ram,
+            .memory_size = sizeof ram,
+            .memory_base = 0
+        };
+        edge.registers[0] = flag_edges[i].rhs;
+        edge.registers[2] = 1;
+        assert(usir_execute(program, &edge, NULL) == USIR_STATUS_OK);
+        memcpy(&value, ram, sizeof value);
+        assert(value == flag_edges[i].result && edge.exited &&
+               edge.next_pc == pc + sizeof code);
+        assert((edge.flags & arithmetic_flags) == flag_edges[i].arithmetic_flags);
+        assert(edge.defined_flags == ALL_FLAGS);
+        assert(edge.flags & FLAG(DIRECTION));
+    }
+
     /* The projected GS offset is zero; a mapping starting at one must fault
      * on the first staged read without publishing register, flag or memory state. */
     UsirMachine out_of_bounds = {
@@ -995,12 +1029,14 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     uint64_t rejected_registers[32];
     memcpy(rejected_registers, out_of_bounds.registers, sizeof rejected_registers);
     const uint64_t rejected_flags = out_of_bounds.flags;
+    const uint64_t rejected_next_pc = out_of_bounds.next_pc;
     const uint64_t rejected_memory = value;
     assert(usir_execute(program, &out_of_bounds, NULL) == USIR_STATUS_MEMORY_FAULT);
     memcpy(&value, ram, sizeof value);
     assert(value == rejected_memory && !out_of_bounds.exited);
     assert(!memcmp(rejected_registers, out_of_bounds.registers, sizeof rejected_registers));
     assert(out_of_bounds.flags == rejected_flags && out_of_bounds.defined_flags == ALL_FLAGS);
+    assert(out_of_bounds.next_pc == rejected_next_pc);
 
     static const struct { uint8_t bytes[10]; size_t length; } rejected[] = {
         {{0xf0, 0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 10}, /* LOCK */
