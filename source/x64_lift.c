@@ -505,8 +505,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                             !operand16 && !(rex & 8u);
     /* Linux per-CPU qword ADD: GS:[RDX*8+disp32], RAX. Keep this exact REX form. */
     const int gs_qword_add = system_mode && opcode == 0x01 && segment == SKR_X64_ADDRESS_GS &&
-                             !operand16 && rex == 0x48u && !locked;
-    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or || gs_qword_add ||
+                             !operand16 && (rex & 8u);
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or ||
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
@@ -889,7 +889,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
             if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
-            if (gs_qword_add) {
+            if (gs_qword_add && (modrm & 0xc7u) != 0x05u) {
+                /* The one observed non-RIP form is GS:[RDX*8+disp32], RAX. */
                 if (modrm != 0x04u) return DECODE_UNSUPPORTED;
                 if (position == size) return DECODE_INCOMPLETE;
                 if (code[position] != 0xd5u) return DECODE_UNSUPPORTED;
