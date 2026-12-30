@@ -918,6 +918,16 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
         assert(!result.instruction_count && !result.bytes_consumed &&
                !result.memory_access.width && !program->instruction_count);
     }
+
+    /* Every strict prefix of the observed form must remain incomplete, not
+       become a partially accepted memory operation or a hard decode result. */
+    for (size_t length = 1; length < sizeof code; ++length) {
+        assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count &&
+               !result.bytes_consumed && !result.memory_access.width &&
+               !program->instruction_count);
+    }
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
