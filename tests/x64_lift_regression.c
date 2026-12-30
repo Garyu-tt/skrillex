@@ -913,8 +913,16 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
         {{0x65, 0x41, 0x81, 0x49, 0x28, 0x80, 0x00, 0x00, 0x00}, 9}  /* GS */
     };
     for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
-        assert(skr_x64_lift_system_block(rejected[i].bytes, rejected[i].length, pc, 1,
-                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        UsirStatus rejected_status = skr_x64_lift_system_block(
+            rejected[i].bytes, rejected[i].length, pc, 1, program, &result);
+        if (rejected_status != USIR_STATUS_UNSUPPORTED) {
+            fprintf(stderr, "GS qword ADD rejected vector %zu status=%d bytes:", i,
+                    (int)rejected_status);
+            for (size_t byte = 0; byte < rejected[i].length; ++byte)
+                fprintf(stderr, " %02x", rejected[i].bytes[byte]);
+            fputc('\\n', stderr);
+        }
+        assert(rejected_status == USIR_STATUS_UNSUPPORTED);
         assert(!result.instruction_count && !result.bytes_consumed &&
                !result.memory_access.width && !program->instruction_count);
     }
