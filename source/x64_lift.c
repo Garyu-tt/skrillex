@@ -907,7 +907,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_read_only_alu = (uint8_t)(compare || register_destination_alu);
             decoded.memory_access.data_register = (uint8_t)reg;
             decoded.memory_access.segment = (uint8_t)segment;
-            decoded.memory_access.is_ram_only = (uint8_t)(gs_dword_or || gs_qword_add);
+            decoded.memory_access.is_ram_only = (uint8_t)(gs_dword_or || (gs_qword_add && modrm == 0x04u));
             decoded.memory_access.register_shift = (uint8_t)reg_shift;
             decoded.alu_memory_source = (opcode & 2u) != 0;
             decoded.compare_only = (unsigned)compare;
