@@ -505,7 +505,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                             !operand16 && !(rex & 8u);
     /* Linux per-CPU qword ADD: GS:[RDX*8+disp32], RAX. Keep this exact REX form. */
     const int gs_qword_add = system_mode && opcode == 0x01 && segment == SKR_X64_ADDRESS_GS &&
-                             !operand16 && (rex & 8u);
+                             !operand16 && !locked && (rex & 8u);
     const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or ||
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
