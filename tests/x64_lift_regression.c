@@ -1067,6 +1067,7 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     memcpy(rejected_registers, out_of_bounds.registers, sizeof rejected_registers);
     const uint64_t rejected_flags = out_of_bounds.flags;
     const uint64_t rejected_next_pc = out_of_bounds.next_pc;
+    memcpy(&value, ram, sizeof value);
     const uint64_t rejected_memory = value;
     assert(usir_execute(program, &out_of_bounds, NULL) == USIR_STATUS_MEMORY_FAULT);
     memcpy(&value, ram, sizeof value);
