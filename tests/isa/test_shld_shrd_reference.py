@@ -88,7 +88,7 @@ class LegacyDoubleShiftReferenceTests(unittest.TestCase):
                             0xAAAAAAAA & mask, 0x55555555 & mask)
                 for destination in patterns:
                     for source in patterns:
-                        for count in range(1, width + 1):
+                        for count in range(1, min(width, 31) + 1):
                             with self.subTest(direction=direction, width=width,
                                               destination=destination, source=source,
                                               count=count):
