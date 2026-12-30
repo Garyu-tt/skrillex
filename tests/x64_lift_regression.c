@@ -782,6 +782,77 @@ static void check_segment_overrides(UsirProgram *program) {
            result.stop_opcode == 0x64 && !result.memory_access.width);
 }
 
+static void check_system_sarw_memory(UsirProgram *program) {
+    /* 66 41 D1 7C 24 1C: sar WORD PTR [r12+0x1c], 1 */
+    static const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint64_t pc = UINT64_C(0xffffffff81462c14);
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    const SkrX64MemoryAccess *access = &result.memory_access;
+    assert(access->width == 2 && access->is_store && access->is_read_modify_write &&
+           access->is_ram_only && access->segment == SKR_X64_ADDRESS_FLAT);
+    assert(access->base_register == 12 && access->index_register == 0xffu &&
+           access->displacement == 0x1c);
+
+    uint8_t ram[] = {0xa5, 0x01, 0x80, 0x5a};
+    UsirMachine machine = {
+        .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW) | FLAG(ZERO),
+        .defined_flags = ALL_FLAGS,
+        .memory = ram,
+        .memory_size = sizeof ram,
+        .memory_base = UINT64_C(0x101b)
+    };
+    machine.registers[12] = UINT64_C(0x1000);
+    uint64_t before[32];
+    memcpy(before, machine.registers, sizeof before);
+    assert(skr_x64_memory_address(access, &machine) == UINT64_C(0x101c));
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.exited && machine.next_pc == pc + sizeof code);
+    assert(!memcmp(ram, (const uint8_t[]){0xa5, 0x00, 0xc0, 0x5a}, sizeof ram));
+    assert(!memcmp(before, machine.registers, sizeof before));
+    assert(machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
+    assert((machine.flags & machine.defined_flags) ==
+           (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) | FLAG(PARITY)));
+
+    /* A failed checked read must not modify the word or adjacent bytes. */
+    uint8_t short_ram[] = {0xa5, 0x01, 0x80, 0x5a};
+    UsirMachine fault = {
+        .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW),
+        .defined_flags = ALL_FLAGS,
+        .memory = short_ram,
+        .memory_size = 2,
+        .memory_base = UINT64_C(0x101b)
+    };
+    fault.registers[12] = UINT64_C(0x1000);
+    assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(!fault.exited);
+    assert(!memcmp(short_ram, (const uint8_t[]){0xa5, 0x01, 0x80, 0x5a}, sizeof short_ram));
+
+    for (size_t length = 1; length < sizeof code; ++length) {
+        assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count && !result.bytes_consumed &&
+               !result.memory_access.width && !program->instruction_count);
+    }
+    static const uint8_t rejected[][7] = {
+        {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, /* LOCK */
+        {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, /* FS */
+        {0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, /* address-size override */
+        {0x66, 0x41, 0xd1, 0x74, 0x24, 0x1c}        /* /6, not /7 */
+    };
+    static const size_t rejected_sizes[] = {7, 7, 7, 6};
+    for (size_t i = 0; i < sizeof rejected_sizes / sizeof rejected_sizes[0]; ++i) {
+        assert(skr_x64_lift_system_block(rejected[i], rejected_sizes[i], pc, 1,
+                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count &&
+               !result.bytes_consumed && !result.memory_access.width &&
+               !program->instruction_count);
+    }
+}
+
 static void check_system_instruction_decode(UsirProgram *program) {
     const uint8_t swapgs[] = {0x0f, 0x01, 0xf8};
     const uint8_t rex_swapgs[] = {0x48, 0x0f, 0x01, 0xf8};
@@ -994,6 +1065,7 @@ int main(void) {
     check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
+    check_system_sarw_memory(&program);
     check_system_instruction_decode(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
