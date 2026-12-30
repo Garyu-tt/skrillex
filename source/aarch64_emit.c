@@ -444,13 +444,17 @@ static SkrAarch64EmitStatus preflight_machine(
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
-        case USIR_OP_ASHR:
-            if (!scalar_width(instruction->type))
+        case USIR_OP_ASHR: {
+            const int narrow_sar = opcode == USIR_OP_ASHR &&
+                                   instruction->type.bits == 16 &&
+                                   machine_memory_bytes(instruction->type) == 2;
+            if (!scalar_width(instruction->type) && !narrow_sar)
                 return unsupported_machine_type(result, index, opcode,
-                                                "stateful shift type is not i32/i64");
-            emitted = 7;
+                                                "stateful shift type is not i32/i64 or i16 ASHR");
+            emitted = 7 + (unsigned)narrow_sar;
             plan->has_undefined_exit = 1;
             break;
+        }
         case USIR_OP_GET_FLAG:
             if (!machine_i1(instruction->type))
                 return unsupported_machine_type(
@@ -960,6 +964,9 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     const unsigned bits = instruction->type.bits;
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    if (bits == 16 && instruction->opcode == USIR_OP_ASHR)
+        emit_word(output, offset, UINT32_C(0x13000000) |
+                  UINT32_C(15) << 10 | UINT32_C(9) << 5 | 9u); /* sxth w9,w9 */
     emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
     emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
     const uint32_t base = bits == 64 ? UINT32_C(0x9ac02000) : UINT32_C(0x1ac02000);
