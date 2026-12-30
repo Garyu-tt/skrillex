@@ -74,12 +74,41 @@ class LegacyDoubleShiftReferenceTests(unittest.TestCase):
     def test_immediate_and_cl_share_five_bit_count_mask(self) -> None:
         for direction in ("left", "right"):
             for width in (16, 32):
-                for raw in (0, 1, 15, 16, 17, 31, 32, 33, 0xFF):
+                for raw in range(256):
                     with self.subTest(direction=direction, width=width, raw=raw):
-                        self.assertEqual(
-                            reference_shift_double(direction, width, 0x8123, 0x4567, raw),
-                            reference_shift_double(direction, width, 0x8123, 0x4567, raw & 0x1F),
-                        )
+                        result = reference_shift_double(direction, width, 0x8123, 0x4567, raw)
+                        self.assertEqual(result["count"], raw & 0x1F)
+
+    def test_defined_results_match_independent_concatenated_bit_window(self) -> None:
+        for direction in ("left", "right"):
+            for width in (16, 32):
+                mask = (1 << width) - 1
+                sign = 1 << (width - 1)
+                patterns = (0, mask, 1, sign, sign - 1,
+                            0xAAAAAAAA & mask, 0x55555555 & mask)
+                for destination in patterns:
+                    for source in patterns:
+                        for count in range(1, width + 1):
+                            with self.subTest(direction=direction, width=width,
+                                              destination=destination, source=source,
+                                              count=count):
+                                result = reference_shift_double(
+                                    direction, width, destination, source, count
+                                )
+                                if direction == "left":
+                                    window = (destination << width) | source
+                                    expected = (window << count >> width) & mask
+                                    expected_cf = (window >> (2 * width - count)) & 1
+                                else:
+                                    window = (source << width) | destination
+                                    expected = (window >> count) & mask
+                                    expected_cf = (window >> (count - 1)) & 1
+                                self.assertEqual(result["result"], expected)
+                                self.assertEqual(result["flags"]["CF"], expected_cf)
+                                self.assertEqual(result["flags"]["SF"], bool(expected & sign))
+                                self.assertEqual(result["flags"]["ZF"], expected == 0)
+                                self.assertEqual(result["flags"]["PF"],
+                                                 (expected & 0xFF).bit_count() % 2 == 0)
 
     def test_zero_count_preserves_destination_and_flags(self) -> None:
         for direction in ("left", "right"):
