@@ -763,9 +763,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                            !operand16 && segment == SKR_X64_ADDRESS_FLAT;
         const int dword_and_imm32 = system_mode && opcode == 0x81 && decoded.width == 32 &&
                                     segment == SKR_X64_ADDRESS_FLAT && !locked;
+        /* Linux early percpu initialization uses OR dword ptr [r9+disp8], imm32.
+         * Admit only this observed System-mode encoding shape for now. */
+        const int system_dword_or_imm32 = system_mode && opcode == 0x81 &&
+            decoded.width == 32 && segment == SKR_X64_ADDRESS_FLAT && !locked &&
+            rex == 0x41u && modrm == 0x49u;
         const int memory_and = group == 4 && to_memory &&
                                ((opcode == 0x83 && decoded.width >= 32) || dword_and_imm32);
-        const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
+        const int memory_or = to_memory && group == 1 &&
+            ((opcode == 0x83 && decoded.width >= 32) || system_dword_or_imm32);
         const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
@@ -803,6 +809,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = rmw_group;
             decoded.memory_access.is_read_modify_write = rmw_group;
             decoded.memory_access.is_read_only_alu = !rmw_group;
+            decoded.memory_access.is_ram_only = system_dword_or_imm32;
             decoded.alu_uses_immediate = 1;
         } else {
             decoded.kind = X64_ALU_IMMEDIATE;

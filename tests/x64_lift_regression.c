@@ -853,6 +853,67 @@ static void check_system_sarw_memory(UsirProgram *program) {
     }
 }
 
+static void check_system_dword_or_immediate(UsirProgram *program) {
+    /* 41 81 49 28 80 00 00 00: or DWORD PTR [r9+0x28], 0x80 */
+    static const uint8_t code[] = {0x41, 0x81, 0x49, 0x28, 0x80, 0x00, 0x00, 0x00};
+    const uint64_t pc = UINT64_C(0xffffffff81462423);
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    const SkrX64MemoryAccess *access = &result.memory_access;
+    assert(access->width == 4 && access->is_store && access->is_read_modify_write &&
+           access->is_ram_only && access->segment == SKR_X64_ADDRESS_FLAT);
+    assert(access->base_register == 9 && access->index_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           access->displacement == 0x28);
+
+    uint8_t ram[] = {0x5a, 0x10, 0x00, 0x00, 0x00, 0xa5};
+    UsirMachine machine = {
+        .flags = FLAG(DIRECTION) | FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY),
+        .defined_flags = ALL_FLAGS,
+        .memory = ram,
+        .memory_size = sizeof ram,
+        .memory_base = UINT64_C(0x1027)
+    };
+    machine.registers[9] = UINT64_C(0x1000);
+    uint64_t before[32];
+    memcpy(before, machine.registers, sizeof before);
+    assert(skr_x64_memory_address(access, &machine) == UINT64_C(0x1028));
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.exited && machine.next_pc == pc + sizeof code);
+    assert(!memcmp(ram, (const uint8_t[]){0x5a, 0x90, 0x00, 0x00, 0x00, 0xa5}, sizeof ram));
+    assert(!memcmp(before, machine.registers, sizeof before));
+    assert(machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
+    assert((machine.flags & machine.defined_flags) == (FLAG(DIRECTION) | FLAG(PARITY)));
+
+    /* A failed checked read must not partially update the target or neighbors. */
+    uint8_t short_ram[] = {0x5a, 0x10, 0x00, 0x00, 0x00, 0xa5};
+    UsirMachine fault = {
+        .flags = FLAG(DIRECTION) | FLAG(CARRY),
+        .defined_flags = ALL_FLAGS,
+        .memory = short_ram,
+        .memory_size = 4,
+        .memory_base = UINT64_C(0x1027)
+    };
+    fault.registers[9] = UINT64_C(0x1000);
+    assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(!fault.exited);
+    assert(!memcmp(short_ram, (const uint8_t[]){0x5a, 0x10, 0x00, 0x00, 0x00, 0xa5}, sizeof short_ram));
+
+    static const uint8_t rejected[][8] = {
+        {0x49, 0x81, 0x49, 0x28, 0x80, 0x00, 0x00, 0x00}, /* REX.W */
+        {0x41, 0x81, 0x51, 0x28, 0x80, 0x00, 0x00, 0x00}, /* /2 ADC */
+        {0x41, 0x81, 0x09, 0x28, 0x80, 0x00, 0x00, 0x00}  /* different ModR/M */
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        assert(skr_x64_lift_system_block(rejected[i], sizeof rejected[i], pc, 1,
+                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.instruction_count && !result.bytes_consumed &&
+               !result.memory_access.width && !program->instruction_count);
+    }
+}
+
 static void check_system_instruction_decode(UsirProgram *program) {
     const uint8_t swapgs[] = {0x0f, 0x01, 0xf8};
     const uint8_t rex_swapgs[] = {0x48, 0x0f, 0x01, 0xf8};
@@ -1066,6 +1127,7 @@ int main(void) {
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
     check_system_sarw_memory(&program);
+    check_system_dword_or_immediate(&program);
     check_system_instruction_decode(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
