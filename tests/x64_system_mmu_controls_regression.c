@@ -60,6 +60,7 @@ enum {
     BOOT_ENTRY_OFFSET = 0x200,
     INC_MEMORY_RIP = 0x481,
     DEC_MEMORY_RIP = 0x4af,
+    SARW_MEMORY = 0x4b8,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
     KERNEL_CS = 8,
@@ -157,7 +158,8 @@ static const uint8_t control_code[] = {
     [LOCK_CMPXCHG_DWORD_ALIAS] = 0xf0, 0x0f, 0xb1, 0x00, /* lock cmpxchg [rax],eax */
     [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4,    /* cld; cli; hlt */
     [INC_MEMORY_RIP] = 0xff, 0x05, 0x79, 0x3b, 0x0f, 0x00, /* inc dword [rip+0xf3b79] */
-    [DEC_MEMORY_RIP] = 0xff, 0x0d, 0x4b, 0x3b, 0x0f, 0x00  /* dec dword [rip+0xf3b4b] */
+    [DEC_MEMORY_RIP] = 0xff, 0x0d, 0x4b, 0x3b, 0x0f, 0x00  /* dec dword [rip+0xf3b4b] */,
+    [SARW_MEMORY] = 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c /* sar word [r12+0x1c],1 */
 };
 
 static const uint8_t target_code[] = {0xb8, 0x11, 0x22, 0x33, 0x44, 0xf4};
@@ -3289,6 +3291,105 @@ static void verify_cr4_pse_startup(SkrX64RunMode mode) {
     assert(result.instructions == 1 && state.cr4 == seeded.cr4 && state.registers[0] == seeded.cr4);
 }
 
+static void verify_sarw_memory(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + SARW_MEMORY;
+    const uint64_t address = DATA_VA + DATA_OFFSET;
+    const uint64_t sentinel = UINT64_C(0x1122334455660000);
+    const uint64_t read_only = DATA_PA | PTE_PRESENT;
+    const uint64_t writable = read_only | PTE_WRITE;
+    const uint64_t arithmetic_mask = UINT64_C(0x8c5);
+    const uint64_t arithmetic_result = UINT64_C(0x085);
+    write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT64_C(0x8001));
+    write64(machine, leaf_address(DATA_VA), read_only);
+
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[0] = CR0_BASE | SKR_X64_CR0_WP;
+    state.registers[12] = address - 0x1c;
+    state.mmu_controls_loaded = 1;
+    state.write_protect = 1;
+    state.nx_enabled = 1;
+    state.cr3_loaded = 1;
+    state.cr3 = prepared.cr3;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+
+    /* A read-only PTE must fault before changing memory, flags, or GPRs. */
+    assert(verify_page_fault(&fixture, &state, address,
+                             SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 2);
+    assert(state.defined_flags == before.defined_flags);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0x8001)));
+    assert(read64(machine, leaf_address(DATA_VA)) == read_only);
+
+    /* Retry after granting write permission: 0x8001 SAR 1 -> 0xc000. */
+    write64(machine, leaf_address(DATA_VA), writable);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 6);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0xc000)));
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (writable | PTE_ACCESSED | PTE_DIRTY));
+    assert((state.rflags & arithmetic_mask) == arithmetic_result);
+    assert((state.rflags & RFLAGS_DF) == (before.rflags & RFLAGS_DF));
+    assert(state.defined_flags ==
+           (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    /* The RAM-only contract rejects an MMIO mapping without calling the device. */
+    const uint64_t device = UINT64_C(0x860000000);
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(machine, device, PAGE_SIZE,
+                                SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                                &calls, observe_and_mmio_read,
+                                observe_and_mmio_write) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), device | PTE_PRESENT | PTE_WRITE);
+    write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT64_C(0x8001));
+    state = before;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.mmu_status == SKR_X64_MMU_OK);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(!result.instructions && !result.mmio_accesses && !calls && state.rip == rip);
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == (device | PTE_PRESENT | PTE_WRITE));
+
+    /* A word crossing into a read-only second page faults atomically, then retries. */
+    const uint64_t split = USER_DATA_VA - 1;
+    const uint64_t first_leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t second_read_only = USER_DATA_PA | PTE_PRESENT;
+    const uint64_t second_writable = second_read_only | PTE_WRITE;
+    assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x01) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(machine, USER_DATA_PA, 1, 0x80) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), first_leaf);
+    write64(machine, leaf_address(USER_DATA_VA), second_read_only);
+    state = before;
+    state.registers[12] = split - 0x1c;
+    assert(verify_page_fault(&fixture, &state, USER_DATA_VA,
+                             SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 2);
+    uint64_t first_byte = 0, second_byte = 0;
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x01 && second_byte == 0x80);
+    assert(read64(machine, leaf_address(DATA_VA)) == first_leaf);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == second_read_only);
+
+    write64(machine, leaf_address(USER_DATA_VA), second_writable);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 6);
+    assert(result.memory_address == split && result.memory_width == 2);
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x00 && second_byte == 0xc0);
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (first_leaf | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+           (second_writable | PTE_ACCESSED | PTE_DIRTY));
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_write_protect(mode);
     verify_cr0_mp_am_startup(mode);
@@ -3315,6 +3416,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_rip_relative_memory_and_immediate_dword(mode);
     verify_split_memory_and_immediate_dword(mode);
     verify_word_memory_register_add(mode);
+    verify_sarw_memory(mode);
     verify_split_word_memory_register_add(mode);
     verify_locked_memory_add_immediate(mode);
     verify_locked_memory_register_add(mode);
@@ -3368,6 +3470,7 @@ int main(void) {
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");
     puts("AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS");
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
+    puts("AMD64 System SARW word RAM RMW, write fault/retry, cross-page and MMIO: PASS");
     puts("AMD64 serialized LOCK ADD register to dword/qword RAM, flags and split faults: PASS");
     puts("AMD64 serialized LOCK ADD imm8 to dword RAM, including no-op write: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
