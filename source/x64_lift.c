@@ -709,7 +709,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int word_shr = system_mode && decoded.width == 16 &&
                              opcode == 0xc1 && operation == 0xe8u;
         if ((operand16 && !word_shr && !memory_sarw) ||
-            (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
+            (!memory_sarw && operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
             return DECODE_UNSUPPORTED;
         if (memory_sarw) {
             if (!decode_memory_address(code, size, &position, modrm, rex,
