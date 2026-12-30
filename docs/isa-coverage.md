@@ -7,7 +7,7 @@ Goal: implement user-mode IA-32 semantics on ARM64 first, then Intel64. Proton/W
 | Integer ALU | Partial: ADD/ADC/SUB/SBB/CMP/AND/OR/XOR/TEST/INC/DEC/NEG/NOT | Audit encodings, defined flags, faults, widths |
 | Data transfer | Partial MOV/MOVZX/MOVSX/LEA/XCHG/BSWAP | Segment forms, 16-bit variants, address-size prefix, far forms; POP r/m candidate R52 |
 | Multiply/divide | 8/16/32-bit MUL/IMUL/DIV/IDIV candidate R50 | Architectural exception delivery, complete operand/prefix audit |
-| Shifts/rotates | Partial 8/16/32-bit group 2 | SHLD/SHRD 16/32 candidate R51; defined flags audit |
+| Shifts/rotates | Partial 8/16/32-bit group 2; legacy interpreter has a bounded SHLD/SHRD path in `source/main.c` with regression coverage | AMD64 `x64_lift` decode/USIR/AArch64 evidence remains separate; SHLD/SHRD 16/32 candidate R51 requires exact-form qualification and defined-flags audit |
 | Bit manipulation | Partial BT/BTS/BTR/BTC/BSF/BSR | 16-bit forms and LOCK memory modification candidate R51; audit encoding and prefix legality |
 | Atomic RMW | XADD partial in R48; CMPXCHG candidate R49 | CMPXCHG8B candidate R51; other valid LOCK forms, memory model, thread scheduler |
 | Branch/call/stack | Partial Jcc/JMP/CALL/RET/LOOP/CMOV/SETcc/PUSH/POP | Operand/address sizes, ENTER, far transfers, exceptions; PUSH/POP r/m expanded R52 |
@@ -32,3 +32,8 @@ Goal: implement user-mode IA-32 semantics on ARM64 first, then Intel64. Proton/W
 - Single-thread LOCK behavior is not a multiprocessor guarantee.
 - Use the existing graph ALU for scalar arithmetic where available; native floating point and integer multiply/divide are currently hybrid reference paths, not a fully neural executor.
 - Next batch: SHLD/SHRD, missing data-transfer forms; then audit prefix decoder and implement MMX/SSE register state.
+
+
+### SHLD/SHRD evidence boundary
+
+The bounded `double_shift()` path in `source/main.c` and its `tests/regression.c` fixture are legacy interpreter evidence only. They do not establish AMD64 `x64_lift` decoding, USIR lowering, generated AArch64 execution, or Switch qualification. The separate reference oracle under `tests/isa/` is semantic test infrastructure, not implementation evidence. Promote an exact XED form only when its decode, semantics, translation, and verification stages each have their own concrete evidence in `isa/x86/support.json`.
