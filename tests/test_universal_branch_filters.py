@@ -11,7 +11,7 @@ def branch_filter(source: str, event: str) -> set[str]:
     lines = source.splitlines()
     on_headers = [
         index for index, line in enumerate(lines)
-        if re.fullmatch(r"on\\s*:\\s*(?:#.*)?", line)
+        if re.fullmatch(r"on\s*:\s*(?:#.*)?", line)
     ]
     if len(on_headers) != 1:
         raise AssertionError("expected exactly one top-level on block")
@@ -60,8 +60,8 @@ class UniversalBranchFilterTests(unittest.TestCase):
 
     def test_duplicate_on_header_with_yaml_whitespace_and_comment_is_rejected(self):
         source = (
-            "on: # first trigger root\\n  push:\\n    branches: [main]\\n"
-            "on :   # duplicate trigger root\\n  pull_request:\\n    branches: [main]\\n"
+            "on: # first trigger root\n  push:\n    branches: [main]\n"
+            "on :   # duplicate trigger root\n  pull_request:\n    branches: [main]\n"
         )
         with self.assertRaisesRegex(AssertionError, "exactly one top-level on block"):
             branch_filter(source, "push")
