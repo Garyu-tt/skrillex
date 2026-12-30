@@ -930,6 +930,60 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
     }
 }
 
+static void check_system_gs_qword_add(UsirProgram *program) {
+    /* 65 48 01 04 d5 80 05 03 00: add qword ptr gs:[rdx*8+0x30580],rax */
+    static const uint8_t code[] = {0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00};
+    const uint64_t pc = UINT64_C(0xffffffff814635d4);
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    const SkrX64MemoryAccess *access = &result.memory_access;
+    assert(access->width == 8 && access->is_store && access->is_read_modify_write &&
+           access->is_ram_only && access->segment == SKR_X64_ADDRESS_GS);
+    assert(access->base_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           access->index_register == 2 && access->scale_shift == 3 &&
+           access->displacement == UINT64_C(0x30580) && access->data_register == 0);
+
+    uint64_t value = UINT64_C(0x10);
+    uint8_t ram[sizeof value];
+    memcpy(ram, &value, sizeof value);
+    UsirMachine machine = {
+        .flags = FLAG(DIRECTION) | FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY) | FLAG(ZERO),
+        .defined_flags = ALL_FLAGS,
+        .memory = ram,
+        .memory_size = sizeof ram,
+        .memory_base = UINT64_C(0x30588)
+    };
+    machine.registers[0] = UINT64_C(0x80);
+    machine.registers[2] = 1;
+    uint64_t before[32];
+    memcpy(before, machine.registers, sizeof before);
+    assert(skr_x64_memory_address(access, &machine) == UINT64_C(0x30588));
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    memcpy(&value, ram, sizeof value);
+    assert(value == UINT64_C(0x90) && machine.exited && machine.next_pc == pc + sizeof code);
+    assert(!memcmp(before, machine.registers, sizeof before));
+    assert(machine.defined_flags == ALL_FLAGS);
+    assert((machine.flags & ALL_FLAGS) == (FLAG(DIRECTION) | FLAG(SIGN) | FLAG(PARITY)));
+
+    static const struct { uint8_t bytes[10]; size_t length; } rejected[] = {
+        {{0xf0, 0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 10}, /* LOCK */
+        {{0x64, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 9}, /* FS */
+        {{0x65, 0x49, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 9}, /* REX.B */
+        {{0x65, 0x48, 0x01, 0x0c, 0xd5, 0x80, 0x05, 0x03, 0x00}, 9}, /* source != RAX */
+        {{0x65, 0x48, 0x01, 0x04, 0xd4, 0x80, 0x05, 0x03, 0x00}, 9}, /* different SIB */
+        {{0x65, 0x48, 0x01, 0x05, 0x80, 0x05, 0x03, 0x00}, 8} /* RIP-relative */
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        assert(skr_x64_lift_system_block(rejected[i].bytes, rejected[i].length, pc, 1,
+                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.instruction_count && !result.bytes_consumed &&
+               !result.memory_access.width && !program->instruction_count);
+    }
+}
+
 static void check_system_instruction_decode(UsirProgram *program) {
     const uint8_t swapgs[] = {0x0f, 0x01, 0xf8};
     const uint8_t rex_swapgs[] = {0x48, 0x0f, 0x01, 0xf8};
@@ -1144,6 +1198,7 @@ int main(void) {
     check_segment_overrides(&program);
     check_system_sarw_memory(&program);
     check_system_dword_or_immediate(&program);
+    check_system_gs_qword_add(&program);
     check_system_instruction_decode(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
