@@ -920,7 +920,7 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
                     (int)rejected_status);
             for (size_t byte = 0; byte < rejected[i].length; ++byte)
                 fprintf(stderr, " %02x", rejected[i].bytes[byte]);
-            fputc('\\n', stderr);
+            fputc('\n', stderr);
         }
         assert(rejected_status == USIR_STATUS_UNSUPPORTED);
         assert(!result.instruction_count && !result.bytes_consumed &&
