@@ -8,13 +8,33 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "swit
 
 
 def branch_filter(source: str, event: str) -> set[str]:
-    matches = list(re.finditer(
-        rf"(?m)^  {re.escape(event)}:\n    branches: \[([^\]]*)\]$",
-        source,
-    ))
-    if len(matches) != 1:
-        raise AssertionError(f"expected exactly one top-level {event}.branches inline list")
-    values = [part.strip().strip("'" + chr(34)) for part in matches[0].group(1).split(",")]
+    lines = source.splitlines()
+    on_headers = [index for index, line in enumerate(lines) if line == "on:"]
+    if len(on_headers) != 1:
+        raise AssertionError("expected exactly one top-level on block")
+
+    start = on_headers[0] + 1
+    end = next(
+        (index for index in range(start, len(lines))
+         if lines[index] and not lines[index][0].isspace()),
+        len(lines),
+    )
+    event_pattern = re.compile(rf"^  {re.escape(event)}:$")
+    event_lines = [
+        index for index in range(start, end)
+        if event_pattern.fullmatch(lines[index])
+    ]
+    if len(event_lines) != 1:
+        raise AssertionError(f"expected exactly one {event} event directly under on")
+
+    event_line = event_lines[0]
+    if event_line + 1 >= end:
+        raise AssertionError(f"missing {event}.branches inline list")
+    match = re.fullmatch(r"    branches: \[([^\]]*)\]", lines[event_line + 1])
+    if match is None:
+        raise AssertionError(f"missing {event}.branches inline list")
+
+    values = [part.strip().strip("'\"") for part in match.group(1).split(",")]
     if any(not value for value in values):
         raise AssertionError(f"{event}.branches contains an empty entry")
     if len(values) != len(set(values)):
@@ -27,21 +47,20 @@ class UniversalBranchFilterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = WORKFLOW.read_text(encoding="utf-8")
 
-    def test_nested_event_decoy_does_not_satisfy_top_level_filter(self):
+    def test_nested_job_named_like_event_does_not_satisfy_filter(self):
         source = (
-            "  push:\n    branches: [main]\n"
-            "  jobs:\n    verify:\n      steps: []\n"
-            "    pull_request:\n      branches: [main, 'chat/**']\n"
+            "on:\n  push:\n    branches: [main]\n"
+            "jobs:\n  pull_request:\n    branches: [main, 'chat/**']\n"
         )
-        with self.assertRaisesRegex(AssertionError, "exactly one top-level"):
+        with self.assertRaisesRegex(AssertionError, "exactly one pull_request"):
             branch_filter(source, "pull_request")
 
     def test_duplicate_top_level_event_is_rejected(self):
         source = (
-            "  push:\n    branches: [main]\n"
+            "on:\n  push:\n    branches: [main]\n"
             "  push:\n    branches: ['chat/**']\n"
         )
-        with self.assertRaisesRegex(AssertionError, "exactly one top-level"):
+        with self.assertRaisesRegex(AssertionError, "exactly one push"):
             branch_filter(source, "push")
 
     def test_push_runs_for_supported_working_branches(self):
