@@ -20,10 +20,11 @@ def reference_shift_double(
     if width not in {16, 32}:
         raise ValueError("only legacy 16/32-bit operands are in scope")
     mask = (1 << width) - 1
-    destination &= mask
-    source &= mask
     if isinstance(raw_count, bool) or not isinstance(raw_count, int) or not 0 <= raw_count <= 0xFF:
         raise ValueError("raw_count must be an unsigned byte")
+    for name, operand in (("destination", destination), ("source", source)):
+        if isinstance(operand, bool) or not isinstance(operand, int) or not 0 <= operand <= mask:
+            raise ValueError(f"{name} must fit the selected operand width")
     count = raw_count & 0x1F
     if count == 0:
         return {
@@ -86,6 +87,25 @@ class LegacyDoubleShiftReferenceTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 with self.assertRaises(ValueError):
                     reference_shift_double("left", 16, 0x1234, 0x5678, raw)  # type: ignore[arg-type]
+
+    def test_operands_reject_values_outside_selected_width(self) -> None:
+        invalid = (-1, 1 << 16, 1.5, True, False, None)
+        for operand_name in ("destination", "source"):
+            for value in invalid:
+                with self.subTest(operand=operand_name, value=value):
+                    args = {"destination": 0x1234, "source": 0x5678}
+                    args[operand_name] = value
+                    with self.assertRaises(ValueError):
+                        reference_shift_double("left", 16, **args, raw_count=1)  # type: ignore[arg-type]
+
+        for width in (16, 32):
+            limit = 1 << width
+            for operand_name in ("destination", "source"):
+                with self.subTest(width=width, operand=operand_name, value=limit):
+                    args = {"destination": 0, "source": 0}
+                    args[operand_name] = limit
+                    with self.assertRaises(ValueError):
+                        reference_shift_double("right", width, **args, raw_count=1)
 
     def test_defined_results_match_independent_concatenated_bit_window(self) -> None:
         for direction in ("left", "right"):
