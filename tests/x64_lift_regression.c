@@ -1029,12 +1029,14 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     uint64_t rejected_registers[32];
     memcpy(rejected_registers, out_of_bounds.registers, sizeof rejected_registers);
     const uint64_t rejected_flags = out_of_bounds.flags;
+    const uint64_t rejected_next_pc = out_of_bounds.next_pc;
     const uint64_t rejected_memory = value;
     assert(usir_execute(program, &out_of_bounds, NULL) == USIR_STATUS_MEMORY_FAULT);
     memcpy(&value, ram, sizeof value);
     assert(value == rejected_memory && !out_of_bounds.exited);
     assert(!memcmp(rejected_registers, out_of_bounds.registers, sizeof rejected_registers));
     assert(out_of_bounds.flags == rejected_flags && out_of_bounds.defined_flags == ALL_FLAGS);
+    assert(out_of_bounds.next_pc == rejected_next_pc);
 
     static const struct { uint8_t bytes[10]; size_t length; } rejected[] = {
         {{0xf0, 0x65, 0x48, 0x01, 0x04, 0xd5, 0x80, 0x05, 0x03, 0x00}, 10}, /* LOCK */
