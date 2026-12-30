@@ -25,7 +25,7 @@ class LegacyDoubleShiftOverflowFlagTests(unittest.TestCase):
     def test_shrd_overflow_is_original_sign_xor_result_sign_for_count_one(self) -> None:
         vectors = (
             (0x8000, 0x0000, 0x4000, 0),
-            (0x0000, 0x8000, 0x4000, 0),
+            (0x0000, 0x8000, 0x0000, 0),
             (0x0001, 0x0000, 0x0000, 1),
             (0xFFFF, 0x0000, 0x7FFF, 1),
         )
