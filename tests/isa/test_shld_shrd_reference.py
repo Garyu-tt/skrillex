@@ -22,6 +22,8 @@ def reference_shift_double(
     mask = (1 << width) - 1
     destination &= mask
     source &= mask
+    if isinstance(raw_count, bool) or not isinstance(raw_count, int) or not 0 <= raw_count <= 0xFF:
+        raise ValueError("raw_count must be an unsigned byte")
     count = raw_count & 0x1F
     if count == 0:
         return {
@@ -78,6 +80,12 @@ class LegacyDoubleShiftReferenceTests(unittest.TestCase):
                     with self.subTest(direction=direction, width=width, raw=raw):
                         result = reference_shift_double(direction, width, 0x8123, 0x4567, raw)
                         self.assertEqual(result["count"], raw & 0x1F)
+
+    def test_raw_count_rejects_values_outside_unsigned_byte(self) -> None:
+        for raw in (-1, 256, 1.5, True, False, "1", None):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ValueError):
+                    reference_shift_double("left", 16, 0x1234, 0x5678, raw)  # type: ignore[arg-type]
 
     def test_defined_results_match_independent_concatenated_bit_window(self) -> None:
         for direction in ("left", "right"):
