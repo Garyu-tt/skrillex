@@ -1006,11 +1006,11 @@ static void check_system_memory_sar_word(UsirProgram *program) {
            result.memory_access.displacement == 0x1c);
     static const struct {
         uint8_t code[6];
-        int64_t displacement;
+        uint64_t displacement;
     } displacement_cases[] = {
         {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0x00}, 0},
         {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1d}, 29},
-        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0xe4}, -28}
+        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0xe4}, UINT64_MAX - UINT64_C(27)}
     };
     for (size_t index = 0;
          index < sizeof displacement_cases / sizeof displacement_cases[0];
