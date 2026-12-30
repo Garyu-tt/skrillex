@@ -1099,9 +1099,9 @@ static void check_system_gs_qword_add(UsirProgram *program) {
     /* Descriptor and guest state must also remain intact for every host alignment. */
     _Alignas(uint64_t) uint8_t fault_storage[sizeof(uint64_t) + _Alignof(uint64_t) + 2];
     for (size_t offset = 1; offset < _Alignof(uint64_t); ++offset) {
-        uint8_t *fault_ram = fault_storage + 1 + offset;
+        uint8_t *fault_ram = fault_storage + offset;
         memset(fault_storage, 0xcc, sizeof fault_storage);
-        fault_storage[offset] = UINT8_C(0xa5);
+        fault_storage[offset - 1] = UINT8_C(0xa5);
         fault_ram[sizeof(uint64_t)] = UINT8_C(0x5a);
         uint64_t initial_value = UINT64_C(0x1122334455667788);
         memcpy(fault_ram, &initial_value, sizeof initial_value);
@@ -1130,7 +1130,7 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         assert(!memcmp(registers_before, aligned_fault.registers, sizeof registers_before));
         memcpy(&value, fault_ram, sizeof value);
         assert(value == initial_value);
-        assert(fault_storage[offset] == UINT8_C(0xa5));
+        assert(fault_storage[offset - 1] == UINT8_C(0xa5));
         assert(fault_ram[sizeof(uint64_t)] == UINT8_C(0x5a));
     }
 
