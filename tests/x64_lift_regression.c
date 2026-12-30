@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 
 #define FLAG(flag) (UINT64_C(1) << USIR_FLAG_##flag)
