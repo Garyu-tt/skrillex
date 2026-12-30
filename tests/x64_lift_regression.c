@@ -885,7 +885,7 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
     assert(!memcmp(ram, (const uint8_t[]){0x5a, 0x90, 0x00, 0x00, 0x00, 0xa5}, sizeof ram));
     assert(!memcmp(before, machine.registers, sizeof before));
     assert(machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
-    assert((machine.flags & machine.defined_flags) == FLAG(DIRECTION));
+    assert((machine.flags & machine.defined_flags) == (FLAG(DIRECTION) | FLAG(PARITY)));
 
     /* A failed checked read must not partially update the target or neighbors. */
     uint8_t short_ram[] = {0x5a, 0x10, 0x00, 0x00, 0x00, 0xa5};
