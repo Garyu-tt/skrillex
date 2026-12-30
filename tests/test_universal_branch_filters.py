@@ -47,6 +47,14 @@ class UniversalBranchFilterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = WORKFLOW.read_text(encoding="utf-8")
 
+    def test_duplicate_top_level_on_block_is_rejected(self):
+        source = (
+            "on:\n  push:\n    branches: [main]\n"
+            "on:\n  pull_request:\n    branches: [main]\n"
+        )
+        with self.assertRaisesRegex(AssertionError, "exactly one top-level on block"):
+            branch_filter(source, "push")
+
     def test_nested_job_named_like_event_does_not_satisfy_filter(self):
         source = (
             "on:\n  push:\n    branches: [main]\n"
