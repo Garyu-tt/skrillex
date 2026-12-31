@@ -992,8 +992,9 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 /* Every completed page walk publishes Accessed, including a
                    present protection fault and a later physical-device fault.
                    A not-present leaf is not reached; Dirty stays suppressed. */
-                const uint64_t first_fault_expected =
-                    (split || denied[fault] != 0) ? (first_entry | PTE_ACCESSED) : first_entry;
+                const uint64_t first_fault_expected = split
+                    ? (first_entry | PTE_ACCESSED)
+                    : (denied[fault] ? (denied[fault] | PTE_ACCESSED) : first_entry);
                 const uint64_t second_fault_expected = split
                     ? (denied[fault] != 0 ? (denied[fault] | PTE_ACCESSED) : denied[fault])
                     : second_entry;
