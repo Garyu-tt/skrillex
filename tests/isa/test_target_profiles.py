@@ -276,7 +276,7 @@ rejected("format-control-target-vendor", lambda p: p["target_cpu"].update(vendor
 rejected("surrogate-target-microarchitecture", lambda p: p["target_cpu"].update(microarchitecture="Cortex-\ud800A57"))
 rejected("surrogate-target-soc", lambda p: p["target_cpu"].update(soc="Tegra-\ud800X1"))
 rejected("format-control-target-architecture", lambda p: p["target_cpu"].update(architecture="aarch64\u200b"))
-rejected("control-target-execution-state", lambda p: p["target_cpu"].update(execution_state="EL1\\n"))
+rejected("control-target-execution-state", lambda p: p["target_cpu"].update(execution_state="EL1\n"))
 rejected("surrogate-required-extension", lambda p: p["target_cpu"].update(required_extensions=["SVE\ud800"]))
 rejected("format-control-optional-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["CRC\u200b32"]))
 rejected("surrogate-excluded-extension", lambda p: p["target_cpu"].update(excluded_extensions=["LSE\ud800"]))
