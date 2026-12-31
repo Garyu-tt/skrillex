@@ -124,7 +124,7 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
     assert(result.machine.registers[0] == UINT64_C(0x1234567b));
     assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
     for (unsigned level = 0; level < 3; ++level)
         assert((get_entry(&fixture, level, CODE_VA) & (PTE_ACCESSED | PTE_DIRTY)) ==
                PTE_ACCESSED);
@@ -178,7 +178,7 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
     fixture.code[0][PAGE - 1] = 0xc3;
