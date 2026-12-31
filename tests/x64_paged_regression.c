@@ -990,8 +990,15 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 const uint64_t expected_first = split
                     ? (device ? first_entry : first_entry | PTE_ACCESSED) : reached_leaf;
                 const uint64_t expected_second = split ? reached_leaf : second_entry;
-                assert(get_entry(&fixture, 3, DATA_VA) == expected_first);
-                assert(get_entry(&fixture, 3, DATA_VA + PAGE) == expected_second);
+                const uint64_t actual_first = get_entry(&fixture, 3, DATA_VA);
+                const uint64_t actual_second = get_entry(&fixture, 3, DATA_VA + PAGE);
+                if (actual_first != expected_first || actual_second != expected_second)
+                    fprintf(stderr, "OR fault matrix sample=%zu fault=%zu split=%d device=%d first=%016llx expected=%016llx second=%016llx expected=%016llx\\n",
+                            sample, fault, split, device,
+                            (unsigned long long)actual_first, (unsigned long long)expected_first,
+                            (unsigned long long)actual_second, (unsigned long long)expected_second);
+                assert(actual_first == expected_first);
+                assert(actual_second == expected_second);
                 assert(!(get_entry(&fixture, 3, DATA_VA) & PTE_DIRTY));
                 if (split) assert(!(get_entry(&fixture, 3, DATA_VA + PAGE) & PTE_DIRTY));
             }
