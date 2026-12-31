@@ -998,8 +998,22 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 const uint64_t second_fault_expected = split
                     ? (denied[fault] != 0 ? (denied[fault] | PTE_ACCESSED) : denied[fault])
                     : second_entry;
-                assert(get_entry(&fixture, 3, DATA_VA) == first_fault_expected);
-                assert(get_entry(&fixture, 3, DATA_VA + PAGE) == second_fault_expected);
+                const uint64_t first_fault_actual = get_entry(&fixture, 3, DATA_VA);
+                const uint64_t second_fault_actual = get_entry(&fixture, 3, DATA_VA + PAGE);
+                if (first_fault_actual != first_fault_expected ||
+                    second_fault_actual != second_fault_expected) {
+                    fprintf(stderr,
+                            "OR fault A/D mismatch sample=%zu split=%d width=%u first=%zu fault=%zu "
+                            "denied=%016llx first=%016llx expected=%016llx second=%016llx expected2=%016llx\\n",
+                            sample, split, width, first, fault,
+                            (unsigned long long)denied[fault],
+                            (unsigned long long)first_fault_actual,
+                            (unsigned long long)first_fault_expected,
+                            (unsigned long long)second_fault_actual,
+                            (unsigned long long)second_fault_expected);
+                }
+                assert(first_fault_actual == first_fault_expected);
+                assert(second_fault_actual == second_fault_expected);
             }
             put_entry(&fixture, 3, fault_leaf, original_leaf);
         }
