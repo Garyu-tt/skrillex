@@ -107,6 +107,8 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
         fault->paging = skr_x64_mmu_probe(space->machine, space->paging, linear,
                                           access, space->cpl, &fault->walk);
     if (fault->paging != SKR_X64_MMU_OK) {
+        if (updates && fault->paging == SKR_X64_MMU_PAGE_FAULT)
+            skr_x64_mmu_apply_fault_ad(updates);
         fault->backing = fault->walk.machine_status;
         return 0;
     }
