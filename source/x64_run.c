@@ -182,8 +182,12 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
         if (access != DATA_READ) {
             fault->backing = skr_machine_ram_write_span(space->machine, physical,
                                                          span, &part.destination);
-            if (fault->backing != SKR_MACHINE_OK && access == DATA_READ_MODIFY_WRITE)
+            if (fault->backing != SKR_MACHINE_OK && access == DATA_READ_MODIFY_WRITE) {
+                /* Translation completed, but the backing RAM probe failed.
+                   Preserve reached Accessed bits without publishing Dirty. */
+                skr_x64_mmu_apply_fault_ad(&stage->updates);
                 return 0;
+            }
         }
         if (access != DATA_WRITE) {
             fault->backing = skr_machine_ram_span(space->machine, physical, span,
@@ -195,7 +199,11 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
             stage->mmio_address = physical;
             return 1;
         }
-        if (fault->backing != SKR_MACHINE_OK) return 0;
+        if (fault->backing != SKR_MACHINE_OK) {
+            /* A later physical read can fail after a successful page walk too. */
+            skr_x64_mmu_apply_fault_ad(&stage->updates);
+            return 0;
+        }
         if (stage->part_count == sizeof stage->parts / sizeof stage->parts[0]) {
             fault->backing = SKR_MACHINE_RANGE;
             return 0;
