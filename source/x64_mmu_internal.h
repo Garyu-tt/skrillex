@@ -17,7 +17,14 @@ typedef struct SkrX64MmuAdUpdates {
     size_t count;
 } SkrX64MmuAdUpdates;
 
-/* Discard the transaction after any failure. The Machine must stay serialized. */
+/* Stage one serialized walk's A/D effects without publishing them.
+ * On a present protection fault, the staged list contains Accessed updates
+ * for every paging-structure entry reached before the fault and no Dirty
+ * updates. The execution fault path must publish that list with
+ * skr_x64_mmu_apply_fault_ad(); it must not use skr_x64_mmu_apply_ad().
+ * For a successful walk, apply_ad() publishes both Accessed and the leaf
+ * Dirty update for writes. Discard the list after table-access or update
+ * preparation failures; keep the Machine serialized through publication. */
 SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
                                      const SkrX64MmuConfig *config,
                                      uint64_t linear, SkrX64MmuAccess access,
