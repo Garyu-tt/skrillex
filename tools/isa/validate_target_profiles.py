@@ -11,7 +11,7 @@ MAX_PROFILE_BYTES = 1_048_576
 def _canonical_identifier(value):
     return (isinstance(value, str) and bool(value.strip()) and value == value.strip() and
             unicodedata.normalize("NFC", value) == value and
-            not any(unicodedata.category(char) in {"Cc", "Cf", "Cs"} for char in value))
+            not any(unicodedata.category(char) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for char in value))
 
 
 def _unique_object(pairs):
