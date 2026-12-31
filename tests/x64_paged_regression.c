@@ -517,6 +517,24 @@ static void verify_backing_fault_accessed(SkrX64RunMode mode, int operation) {
     assert(leaf_ad(&fixture, DATA_VA + PAGE) == PTE_ACCESSED);
 }
 
+static void verify_fetch_backing_fault_accessed(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    put_entry(&fixture, 3, CODE_VA,
+              UNMAPPED_PA | PTE_PRESENT | PTE_USER);
+    const uint64_t registers[16] = {
+        [0] = UINT64_C(0x8877665544332211), [1] = UINT64_C(0x1020304050607080)
+    };
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+    assert(result.memory_status == SKR_MACHINE_UNMAPPED);
+    assert(result.memory_address == CODE_VA && result.memory_width == 1);
+    assert(result.guest_pc == CODE_VA && !result.instructions);
+    assert(!memcmp(result.machine.registers, registers, sizeof registers));
+    assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
+}
+
 static void verify_narrow_register_moves(SkrX64RunMode mode) {
     const uint8_t bytes[] = {
         0xfd,                   /* std */
@@ -5146,6 +5164,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_backing_fault_accessed(mode, 0); /* read */
     verify_backing_fault_accessed(mode, 1); /* read-modify-write */
     verify_backing_fault_accessed(mode, 2); /* write-only */
+    verify_fetch_backing_fault_accessed(mode);
     verify_narrow_register_moves(mode);
     verify_narrow_memory_views(mode);
     verify_cross_page_word_mov(mode);
