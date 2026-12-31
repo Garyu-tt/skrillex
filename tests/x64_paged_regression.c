@@ -169,7 +169,8 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
 
     /* A budget of one retires only the first NOP. The decoder's bounded
        fetch window also looks into the next page, so that reached translation
-       may legitimately publish Accessed even though RET is not retired. */
+       may legitimately publish Accessed even though RET is not retired. This
+       records page-table use by fetch lookahead, not instruction retirement. */
     fixture.code[1][0] = 0xc3;
     assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                     CODE_VA, 2 * PAGE, entry, NULL,
