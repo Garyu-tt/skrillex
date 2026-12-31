@@ -492,11 +492,11 @@ static void verify_cross_page_load(SkrX64RunMode mode) {
     }
 }
 
-static void verify_backing_fault_accessed(SkrX64RunMode mode, int read_modify_write) {
+static void verify_backing_fault_accessed(SkrX64RunMode mode, int operation) {
     Fixture fixture;
     init_fixture(&fixture);
-    if (read_modify_write) place_memory_alu(fixture.code[0], 4, 0x01);
-    else place_mov(&fixture, 4, 0);
+    if (operation == 1) place_memory_alu(fixture.code[0], 4, 0x01);
+    else place_mov(&fixture, 4, operation == 2);
     put_entry(&fixture, 3, DATA_VA + PAGE,
               UNMAPPED_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
     const uint64_t registers[16] = {
@@ -5143,8 +5143,9 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_ad_failure(mode, 1);
     verify_large_page_protection_fault(mode);
     verify_cross_page_load(mode);
-    verify_backing_fault_accessed(mode, 0);
-    verify_backing_fault_accessed(mode, 1);
+    verify_backing_fault_accessed(mode, 0); /* read */
+    verify_backing_fault_accessed(mode, 1); /* read-modify-write */
+    verify_backing_fault_accessed(mode, 2); /* write-only */
     verify_narrow_register_moves(mode);
     verify_narrow_memory_views(mode);
     verify_cross_page_word_mov(mode);
