@@ -962,8 +962,8 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         .defined_flags = ALL_FLAGS,
         .memory = ram,
         .memory_size = sizeof ram,
-        /* System-mode GS operands are projected to the isolated buffer at offset zero. */
-        .memory_base = 0
+        /* Map the isolated buffer at the decoded effective address. */
+        .memory_base = UINT64_C(0x30588)
     };
     machine.registers[0] = UINT64_C(0x80);
     machine.registers[2] = 1;
