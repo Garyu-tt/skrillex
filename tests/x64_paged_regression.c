@@ -142,7 +142,7 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
                (SKR_X64_MMU_PF_USER | SKR_X64_MMU_PF_INSTRUCTION |
                 (present ? SKR_X64_MMU_PF_PRESENT : 0u)));
         assert(result.guest_pc == CODE_VA + PAGE - 2 && result.instructions == 1);
-        assert(result.machine.registers[0] == registers[0]);
+        assert(!memcmp(result.machine.registers, registers, sizeof registers));
         assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
         assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
         assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
