@@ -227,6 +227,8 @@ rejected("invalid-later-extension-policy", lambda p: p["policy"].update(later_ar
 rejected("non-string-later-extension-policy", lambda p: p["policy"].update(later_architecture_extensions=True))
 rejected("blank-later-extension-policy", lambda p: p["policy"].update(later_architecture_extensions=""))
 rejected("missing-later-extension-policy", lambda p: p["policy"].pop("later_architecture_extensions"))
+rejected("non-boolean-physical-support-claim", lambda p: p["policy"].update(physical_support_claim=0))
+rejected("unknown-features-not-disabled", lambda p: p["policy"].update(unknown_features="allow"))
 rejected("string-policy-object", lambda p: p.update(policy="strict"))
 rejected("null-status", lambda p: p.update(status=None))
 rejected("list-status", lambda p: p.update(status=[]))
