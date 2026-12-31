@@ -5041,8 +5041,11 @@ static void verify_halt_and_wake(SkrX64RunMode mode) {
 }
 
 static void verify_large_page_protection_fault(SkrX64RunMode mode) {
-    const uint64_t large_va = UINT64_C(0x60000000);
+    /* Exercise a non-zero 2 MiB-page offset while keeping the backing RAM
+       deliberately limited to one mapped 4 KiB frame. */
+    const uint64_t large_va = UINT64_C(0x600001fc);
     const uint64_t large_pa = UINT64_C(0x20000000);
+    const size_t backing_offset = (size_t)(large_va & (PAGE - 1));
     const uint64_t large_entry = large_pa | PTE_PRESENT | PTE_USER | PTE_PS | PTE_NX;
     Fixture fixture;
     init_fixture(&fixture);
@@ -5074,10 +5077,10 @@ static void verify_large_page_protection_fault(SkrX64RunMode mode) {
     assert(get_entry(&fixture, 2, large_va) ==
            (large_entry | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
     const uint32_t value = UINT32_C(0x44332211);
-    assert(fixture.data[0][0] == (uint8_t)value);
-    assert(fixture.data[0][1] == (uint8_t)(value >> 8));
-    assert(fixture.data[0][2] == (uint8_t)(value >> 16));
-    assert(fixture.data[0][3] == (uint8_t)(value >> 24));
+    assert(fixture.data[0][backing_offset + 0] == (uint8_t)value);
+    assert(fixture.data[0][backing_offset + 1] == (uint8_t)(value >> 8));
+    assert(fixture.data[0][backing_offset + 2] == (uint8_t)(value >> 16));
+    assert(fixture.data[0][backing_offset + 3] == (uint8_t)(value >> 24));
 }
 
 static void verify_all(SkrX64RunMode mode) {
