@@ -243,6 +243,8 @@ rejected("bidi-format-probe-device", lambda p: p["hardware_probe"].update(device
 rejected("surrogate-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\ud800Switch"))
 rejected("non-nfc-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo-cafe\u0301"))
 rejected("non-nfc-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe-cafe\u0301"]))
+rejected("non-nfc-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo-cafe\u0301"))
+rejected("non-nfc-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe-cafe\u0301"]))
 rejected("null-probe-status", lambda p: p["hardware_probe"].update(status=None))
 rejected("boolean-probe-status", lambda p: p["hardware_probe"].update(status=True))
 rejected("empty-probe-status", lambda p: p["hardware_probe"].update(status=""))
