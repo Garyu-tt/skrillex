@@ -735,13 +735,13 @@ static void stateful_narrow_ashr_fixture(void) {
     const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
     UsirProgram program;
     usir_program_init(&program);
-    UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+    UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE, type,
                                      NULL, 0, 0, 0);
-    UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+    UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE, type,
                                       NULL, 0, 0, 1);
     assert(input && count);
     UsirValue shifted = binary(&program, USIR_OP_ASHR, type, input, count);
-    assert(shifted && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+    assert(shifted && usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE,
                                        &shifted, 1, 0, 2) == USIR_STATUS_OK);
     dispatch_to(&program, UINT32_C(0x2000));
 
