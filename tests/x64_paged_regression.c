@@ -987,8 +987,10 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                    The synthetic non-RAM stop is a separate machine-model boundary. */
                 const uint64_t reached_leaf = (!device && denied[fault])
                     ? denied[fault] | PTE_ACCESSED : denied[fault];
+                /* A completed first RAM span retains Accessed even when the
+                   later span stops at the synthetic MMIO boundary. */
                 const uint64_t expected_first = split
-                    ? (device ? first_entry : first_entry | PTE_ACCESSED) : reached_leaf;
+                    ? first_entry | PTE_ACCESSED : reached_leaf;
                 const uint64_t expected_second = split ? reached_leaf : second_entry;
                 const uint64_t actual_first = get_entry(&fixture, 3, DATA_VA);
                 const uint64_t actual_second = get_entry(&fixture, 3, DATA_VA + PAGE);
