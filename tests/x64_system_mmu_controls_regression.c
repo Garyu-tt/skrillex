@@ -3404,6 +3404,7 @@ static void verify_sarw_memory_r13(SkrX64RunMode mode) {
     write64(machine, leaf_address(DATA_VA), writable);
 
     SkrX64SystemState state = initial_state(0, rip);
+    state.registers[0] = CR0_BASE | SKR_X64_CR0_WP;
     state.registers[13] = address - 0x1c;
     state.mmu_controls_loaded = 1;
     state.write_protect = 1;
@@ -3417,6 +3418,8 @@ static void verify_sarw_memory_r13(SkrX64RunMode mode) {
     assert(result.instructions == 1 && state.rip == rip + 5);
     assert(result.memory_address == address && result.memory_width == 2);
     assert(read64(machine, DATA_PA + DATA_OFFSET) == UINT64_C(0x887766554433c000));
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (writable | PTE_ACCESSED | PTE_DIRTY));
     assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
