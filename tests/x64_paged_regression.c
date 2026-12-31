@@ -1383,8 +1383,10 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
             assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
             assert(!memcmp(result.machine.registers, after_registers, sizeof after_registers));
             assert(!memcmp(fixture.data, expected, sizeof expected));
-            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-            assert(get_entry(&fixture, 3, DATA_VA + PAGE) == denied);
+            /* Failed split writes publish Accessed for reached walks, but never Dirty. */
+            assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED));
+            assert(get_entry(&fixture, 3, DATA_VA + PAGE) ==
+                   (denied | (present ? PTE_ACCESSED : 0)));
         }
         put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
         assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
