@@ -79,6 +79,8 @@ def load(path: Path):
     source = value["source_isa"]
     if not isinstance(source, dict):
         raise ValueError(f"{path}: source_isa must be an object")
+    if set(source) != {"architecture", "catalog", "catalog_revision", "catalog_scope", "coverage_complete"}:
+        raise ValueError(f"{path}: source_isa keys differ from the schema")
     catalog_scope = source.get("catalog_scope")
     if (source.get("architecture") != "x86-64" or
             not isinstance(catalog_scope, str) or catalog_scope not in {"base", "all"}):
@@ -91,6 +93,8 @@ def load(path: Path):
     target = value["target_cpu"]
     if not isinstance(target, dict):
         raise ValueError(f"{path}: target_cpu must be an object")
+    if set(target) != {"vendor", "microarchitecture", "soc", "architecture", "execution_state", "required_extensions", "enabled_optional_extensions", "excluded_extensions"}:
+        raise ValueError(f"{path}: target_cpu keys differ from the schema")
     for key in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
         if not _canonical_identifier(target.get(key)):
             raise ValueError(f"{path}: target_cpu.{key} is required")
@@ -125,6 +129,8 @@ def load(path: Path):
     policy = value["policy"]
     if not isinstance(policy, dict):
         raise ValueError(f"{path}: policy must be an object")
+    if set(policy) != {"unknown_features", "later_architecture_extensions", "physical_support_claim"}:
+        raise ValueError(f"{path}: policy keys differ from the schema")
     if policy.get("unknown_features") != "disabled" or policy.get("physical_support_claim") is not (probe["status"] == "passed"):
         raise ValueError(f"{path}: policy must not claim unprobed physical support")
     if probe["status"] != "passed" and target["enabled_optional_extensions"]:
