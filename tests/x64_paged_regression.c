@@ -167,7 +167,10 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     const uint64_t entry = CODE_VA + PAGE - 1;
     SkrX64RunResult result;
 
-    /* A budget of one executes the first NOP of an otherwise complete block. */
+    /* The decoder may copy a bounded fetch window across the page boundary,
+       but speculative bytes are not committed as architectural fetches.
+       stage_fetch_ad() publishes A only for bytes consumed by the decoded
+       instruction, so the unconsumed RET page remains unaccessed. */
     fixture.code[1][0] = 0xc3;
     assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                     CODE_VA, 2 * PAGE, entry, NULL,
