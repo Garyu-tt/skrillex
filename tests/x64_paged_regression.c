@@ -983,8 +983,16 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
                 assert(!memcmp(result.machine.registers, after_registers, sizeof after_registers));
                 assert(!memcmp(expected, fixture.data, sizeof expected));
-                assert(get_entry(&fixture, 3, DATA_VA) == (split ? first_entry : denied[fault]));
-                assert(get_entry(&fixture, 3, DATA_VA + PAGE) == (split ? denied[fault] : second_entry));
+                /* Every completed page walk publishes Accessed, including a
+                   present protection fault and a later physical-device fault.
+                   A not-present leaf is not reached; Dirty stays suppressed. */
+                const uint64_t first_fault_expected =
+                    (split || denied[fault] != 0) ? (first_entry | PTE_ACCESSED) : first_entry;
+                const uint64_t second_fault_expected = split
+                    ? (denied[fault] != 0 ? (denied[fault] | PTE_ACCESSED) : denied[fault])
+                    : second_entry;
+                assert(get_entry(&fixture, 3, DATA_VA) == first_fault_expected);
+                assert(get_entry(&fixture, 3, DATA_VA + PAGE) == second_fault_expected);
             }
             put_entry(&fixture, 3, fault_leaf, original_leaf);
         }
