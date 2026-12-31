@@ -251,7 +251,10 @@ static void verify_cross_page_store(SkrX64RunMode mode) {
         assert(result.memory_address == DATA_VA + PAGE && !result.instructions);
         assert(result.guest_pc == CODE_VA);
         assert(memcmp(before, fixture.data, sizeof before) == 0);
-        assert(leaf_ad(&fixture, DATA_VA) == 0);
+        /* The earlier protection-fault walk already committed A on the first
+           leaf. Replacing the second PTE above clears its A bit; the later
+           physical-memory fault must not publish new A/D effects. */
+        assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED);
         assert(leaf_ad(&fixture, DATA_VA + PAGE) == 0);
 
         put_entry(&fixture, 3, DATA_VA + PAGE,
