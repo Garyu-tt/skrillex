@@ -204,6 +204,39 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
 }
 
+static void verify_speculative_boundary_large_page_edge(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    /* Put the first byte at the end of a 2 MiB region. The decoder's
+       bounded fetch window therefore walks a second PDE as well as a
+       second PTE, although only the first NOP retires under this budget. */
+    const uint64_t code = UINT64_C(0x501ff000);
+    const uint64_t next = code + PAGE;
+    for (unsigned level = 0; level < 2; ++level)
+        put_entry(&fixture, level, code,
+                  (TABLE_PA + (level + 1) * PAGE) |
+                  PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(&fixture, 2, code,
+              (TABLE_PA + 3 * PAGE) | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(&fixture, 2, next,
+              (TABLE_PA + 3 * PAGE) | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(&fixture, 3, code, CODE_PA0 | PTE_PRESENT | PTE_USER);
+    put_entry(&fixture, 3, next, CODE_PA1 | PTE_PRESENT | PTE_USER);
+    fixture.code[0][PAGE - 1] = 0x90;
+    fixture.code[1][0] = 0xc3;
+
+    SkrX64RunResult result;
+    assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
+                                    code, 2 * PAGE, code + PAGE - 1, NULL,
+                                    1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.guest_pc == next);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+    assert(leaf_ad(&fixture, code) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, next) == PTE_ACCESSED);
+    assert((get_entry(&fixture, 2, code) & PTE_ACCESSED) != 0);
+    assert((get_entry(&fixture, 2, next) & PTE_ACCESSED) != 0);
+}
+
 static void place_mov(Fixture *fixture, unsigned width, int store) {
     uint8_t *code = fixture->code[0];
     if (width == 8) *code++ = 0x48;
@@ -5167,6 +5200,7 @@ static void verify_large_page_protection_fault(SkrX64RunMode mode) {
 static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
+    verify_speculative_boundary_large_page_edge(mode);
     verify_cross_page_store(mode);
     verify_cross_page_add_transaction(mode);
     verify_qword_and_transaction(mode);
