@@ -124,7 +124,7 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
     assert(result.machine.registers[0] == UINT64_C(0x1234567b));
     assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
     for (unsigned level = 0; level < 3; ++level)
         assert((get_entry(&fixture, level, CODE_VA) & (PTE_ACCESSED | PTE_DIRTY)) ==
                PTE_ACCESSED);
@@ -167,10 +167,10 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     const uint64_t entry = CODE_VA + PAGE - 1;
     SkrX64RunResult result;
 
-    /* A budget of one retires only the first NOP. The decoder's bounded
-       fetch window also looks into the next page, so that reached translation
-       may legitimately publish Accessed even though RET is not retired. This
-       records page-table use by fetch lookahead, not instruction retirement. */
+    /* The decoder may copy a bounded fetch window across the page boundary,
+       but speculative bytes are not committed as architectural fetches.
+       stage_fetch_ad() publishes A only for bytes consumed by the decoded
+       instruction, so the unconsumed RET page remains unaccessed. */
     fixture.code[1][0] = 0xc3;
     assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                     CODE_VA, 2 * PAGE, entry, NULL,
