@@ -123,8 +123,9 @@ static size_t fetch_paged(const AddressSpace *space, uint64_t start, size_t size
     size_t copied = 0;
     while (copied < size) {
         uint64_t physical;
+        SkrX64MmuAdUpdates updates = {0};
         size_t span = physical_span(space, start + copied, size - copied,
-                                     SKR_X64_MMU_EXECUTE, &physical, fault, NULL);
+                                     SKR_X64_MMU_EXECUTE, &physical, fault, &updates);
         if (!span) break;
         const uint8_t *source;
         SkrMachineStatus status = skr_machine_ram_span(
@@ -134,6 +135,7 @@ static size_t fetch_paged(const AddressSpace *space, uint64_t start, size_t size
             copied += span;
             continue;
         }
+        /* A failed bulk probe may still have a valid translated span. */
         /* Preserve executable bytes before a physical mapping boundary. */
         for (size_t byte = 0; byte < span; ++byte) {
             status = skr_machine_ram_span(space->machine, physical + byte, 1,
@@ -141,6 +143,8 @@ static size_t fetch_paged(const AddressSpace *space, uint64_t start, size_t size
             if (status != SKR_MACHINE_OK) {
                 fault->linear = start + copied;
                 fault->backing = status;
+                /* Translation completed before the executable backing probe failed. */
+                skr_x64_mmu_apply_fault_ad(&updates);
                 return copied;
             }
             code[copied++] = *source;
