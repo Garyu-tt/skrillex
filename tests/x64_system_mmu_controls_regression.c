@@ -192,6 +192,14 @@ static uint64_t directory_address(uint64_t linear) {
     return TABLE_PA + 2 * PAGE_SIZE + index_offset(linear, 21);
 }
 
+static uint64_t pml4_address(uint64_t linear) {
+    return TABLE_PA + index_offset(linear, 39);
+}
+
+static uint64_t pdpt_address(uint64_t linear) {
+    return TABLE_PA + PAGE_SIZE + index_offset(linear, 30);
+}
+
 static uint64_t leaf_address(uint64_t linear) {
     return TABLE_PA + 3 * PAGE_SIZE + index_offset(linear, 12);
 }
@@ -3499,8 +3507,20 @@ static void verify_sarw_memory_r13_negative_disp_cross_page(SkrX64RunMode mode) 
     assert(first_byte == 0x01 && second_byte == 0x80);
     assert(read64(machine, leaf_address(DATA_VA)) == first_leaf);
     assert(read64(machine, leaf_address(USER_DATA_VA)) == second_read_only);
-    assert(read64(machine, directory_address(USER_DATA_VA)) ==
+    assert(read64(machine, pml4_address(DATA_VA)) ==
+           ((TABLE_PA + PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
+    assert(read64(machine, pdpt_address(DATA_VA)) ==
+           ((TABLE_PA + 2 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
+    assert(read64(machine, pml4_address(DATA_VA)) ==
+           ((TABLE_PA + PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
+    assert(read64(machine, pdpt_address(DATA_VA)) ==
+           ((TABLE_PA + 2 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
+    assert(read64(machine, directory_address(DATA_VA)) ==
            ((TABLE_PA + 3 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
+    assert(read64(machine, leaf_address(DATA_VA)) == (first_read_only | PTE_ACCESSED));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == second_leaf);
+    assert(read64(machine, leaf_address(DATA_VA)) == (first_leaf | PTE_ACCESSED));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == second_read_only);
     assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
     assert(state.rip == before.rip && state.cr2 == USER_DATA_VA);
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
