@@ -62,6 +62,7 @@ enum {
     DEC_MEMORY_RIP = 0x4af,
     SARW_MEMORY = 0x4b8,
     SARW_MEMORY_R13 = 0x4c0,
+    SARW_MEMORY_R13_NEG = 0x4c8,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
     KERNEL_CS = 8,
@@ -161,7 +162,8 @@ static const uint8_t control_code[] = {
     [INC_MEMORY_RIP] = 0xff, 0x05, 0x79, 0x3b, 0x0f, 0x00, /* inc dword [rip+0xf3b79] */
     [DEC_MEMORY_RIP] = 0xff, 0x0d, 0x4b, 0x3b, 0x0f, 0x00  /* dec dword [rip+0xf3b4b] */,
     [SARW_MEMORY] = 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c /* sar word [r12+0x1c],1 */,
-    [SARW_MEMORY_R13] = 0x66, 0x41, 0xd1, 0x7d, 0x1c /* sar word [r13+0x1c],1 */
+    [SARW_MEMORY_R13] = 0x66, 0x41, 0xd1, 0x7d, 0x1c /* sar word [r13+0x1c],1 */,
+    [SARW_MEMORY_R13_NEG] = 0x66, 0x41, 0xd1, 0x7d, 0xe0 /* sar word [r13-0x20],1 */
 };
 
 static const uint8_t target_code[] = {0xb8, 0x11, 0x22, 0x33, 0x44, 0xf4};
@@ -3425,6 +3427,39 @@ static void verify_sarw_memory_r13(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
+static void verify_sarw_memory_r13_negative_disp(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + SARW_MEMORY_R13_NEG;
+    const uint64_t address = DATA_VA + DATA_OFFSET;
+    const uint64_t initial = UINT64_C(0x1122334455668001);
+    const uint64_t writable = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    write64(machine, DATA_PA + DATA_OFFSET, initial);
+    write64(machine, leaf_address(DATA_VA), writable);
+
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[0] = CR0_BASE | SKR_X64_CR0_WP;
+    state.registers[13] = address + 0x20;
+    state.mmu_controls_loaded = 1;
+    state.write_protect = 1;
+    state.nx_enabled = 1;
+    state.cr3_loaded = 1;
+    state.cr3 = prepared.cr3;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 5);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == UINT64_C(0x112233445566c000));
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (writable | PTE_ACCESSED | PTE_DIRTY));
+    assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_write_protect(mode);
     verify_cr0_mp_am_startup(mode);
@@ -3453,6 +3488,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_word_memory_register_add(mode);
     verify_sarw_memory(mode);
     verify_sarw_memory_r13(mode);
+    verify_sarw_memory_r13_negative_disp(mode);
     verify_split_word_memory_register_add(mode);
     verify_locked_memory_add_immediate(mode);
     verify_locked_memory_register_add(mode);
@@ -3507,6 +3543,7 @@ int main(void) {
     puts("AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS");
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
     puts("AMD64 System SARW word RAM RMW, write fault/retry, cross-page and MMIO: PASS");
+    puts("AMD64 System SARW16 R13 signed negative disp8, RAM RMW, flags and native/reference parity: PASS");
     puts("AMD64 serialized LOCK ADD register to dword/qword RAM, flags and split faults: PASS");
     puts("AMD64 serialized LOCK ADD imm8 to dword RAM, including no-op write: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
