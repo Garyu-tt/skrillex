@@ -389,8 +389,13 @@ static void verify_qword_and_transaction(SkrX64RunMode mode) {
         assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
         assert(!memcmp(result.machine.registers, expected_registers, sizeof expected_registers));
         assert(!memcmp(fixture.data, expected, sizeof expected));
-        assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-        assert(get_entry(&fixture, 3, DATA_VA + PAGE) == denied);
+        /* The first leaf was reached before the later page fault, so its
+           Accessed side effect is retained while Dirty remains suppressed. */
+        assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED));
+        /* A present protection-fault leaf was also reached; a not-present
+           leaf was not completed and must remain untouched. */
+        assert(get_entry(&fixture, 3, DATA_VA + PAGE) ==
+               (present ? (denied | PTE_ACCESSED) : denied));
     }
 
     put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
