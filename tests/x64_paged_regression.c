@@ -151,7 +151,7 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
         assert(result.guest_pc == CODE_VA + PAGE - 2 && result.instructions == 1);
         assert(!memcmp(result.machine.registers, fault_registers, sizeof fault_registers));
         assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-        assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+        assert(leaf_ad(&fixture, CODE_VA + PAGE) == (present ? PTE_ACCESSED : 0));
         assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                         CODE_VA, 2 * PAGE, entry, registers,
                                         1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
