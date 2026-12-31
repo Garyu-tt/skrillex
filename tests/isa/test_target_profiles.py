@@ -171,6 +171,13 @@ def rejected_oversized():
 
 accepted("baseline", BASE)
 accepted("nfc-profile-id", {**copy.deepcopy(BASE), "profile_id": "tegra-café"})
+valid_non_bmp_target = copy.deepcopy(BASE)
+valid_non_bmp_target["target_cpu"].update(
+    vendor="NVIDIA 🧪",
+    microarchitecture="Cortex-A57 🕹️",
+    soc="Tegra-X1 🧬"
+)
+accepted("valid-non-bmp-target-identifiers", valid_non_bmp_target)
 accepted_disjoint_extension_classes()
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
