@@ -235,8 +235,11 @@ static void verify_cross_page_store(SkrX64RunMode mode) {
             assert(result.machine.registers[0] == registers[0]);
             assert(memcmp(before, fixture.data, sizeof before) == 0);
             assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-            assert(leaf_ad(&fixture, DATA_VA) == 0);
-            assert(leaf_ad(&fixture, DATA_VA + PAGE) == 0);
+            /* A reached before the fault is committed; D is suppressed.
+               The second leaf is reached only for a present protection fault. */
+            assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED);
+            assert(leaf_ad(&fixture, DATA_VA + PAGE) ==
+                   (present ? PTE_ACCESSED : 0));
         }
 
         put_entry(&fixture, 3, DATA_VA + PAGE,
