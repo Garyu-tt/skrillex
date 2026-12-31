@@ -3511,6 +3511,8 @@ static void verify_sarw_memory_r13_negative_disp_cross_page(SkrX64RunMode mode) 
     assert(read64(machine, leaf_address(USER_DATA_VA)) ==
            (second_writable | PTE_ACCESSED | PTE_DIRTY));
     assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
+    assert(state.defined_flags ==
+           (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
@@ -3565,6 +3567,8 @@ static void verify_sarw_memory_r13_negative_disp_cross_page_first_fault(SkrX64Ru
     assert(read64(machine, leaf_address(DATA_VA)) == (first_writable | PTE_ACCESSED | PTE_DIRTY));
     assert(read64(machine, leaf_address(USER_DATA_VA)) == (second_leaf | PTE_ACCESSED | PTE_DIRTY));
     assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
+    assert(state.defined_flags ==
+           (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
