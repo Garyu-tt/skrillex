@@ -178,8 +178,11 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
+    /* Decoder lookahead is not architecturally consumed. The staged fetch A/D
+       updates are committed only for lift.bytes_consumed. */
     assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
+    put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER);
     put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
     fixture.code[0][PAGE - 1] = 0xc3;
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_OK);
@@ -188,17 +191,20 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
     assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
+    /* A present NX mapping faults during bounded lookahead. The fault path
+       publishes Accessed for the reached protection-fault walk. */
     put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX);
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_OK);
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
 
     fixture.code[0][PAGE - 1] = 0xcc; /* Reserved by this profile, with complete encoding. */
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
     assert(result.guest_pc == entry && !result.instructions && result.stop_opcode == 0xcc);
     assert(result.mmu_status == SKR_X64_MMU_OK);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+    /* The NX lookahead fault above already published Accessed. */
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
 }
 
 static void place_mov(Fixture *fixture, unsigned width, int store) {
@@ -1377,8 +1383,10 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
             assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
             assert(!memcmp(result.machine.registers, after_registers, sizeof after_registers));
             assert(!memcmp(fixture.data, expected, sizeof expected));
-            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-            assert(get_entry(&fixture, 3, DATA_VA + PAGE) == denied);
+            /* Failed split writes publish Accessed for reached walks, but never Dirty. */
+            assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED));
+            assert(get_entry(&fixture, 3, DATA_VA + PAGE) ==
+                   (denied | (present ? PTE_ACCESSED : 0)));
         }
         put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
         assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
