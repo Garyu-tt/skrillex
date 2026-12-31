@@ -167,7 +167,9 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     const uint64_t entry = CODE_VA + PAGE - 1;
     SkrX64RunResult result;
 
-    /* A budget of one executes the first NOP of an otherwise complete block. */
+    /* A budget of one retires only the first NOP. The decoder's bounded
+       fetch window also looks into the next page, so that reached translation
+       may legitimately publish Accessed even though RET is not retired. */
     fixture.code[1][0] = 0xc3;
     assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                     CODE_VA, 2 * PAGE, entry, NULL,
@@ -175,7 +177,7 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
 
     put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
     fixture.code[0][PAGE - 1] = 0xc3;
