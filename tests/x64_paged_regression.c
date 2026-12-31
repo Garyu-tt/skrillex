@@ -258,11 +258,10 @@ static void verify_cross_page_store(SkrX64RunMode mode) {
         assert(result.memory_address == DATA_VA + PAGE && !result.instructions);
         assert(result.guest_pc == CODE_VA);
         assert(memcmp(before, fixture.data, sizeof before) == 0);
-        /* The earlier protection-fault walk already committed A on the first
-           leaf. Replacing the second PTE above clears its A bit; the later
-           physical-memory fault must not publish new A/D effects. */
+        /* Both present leaves were reached before the backing-memory fault.
+           Accessed is retained for each; Dirty and operand bytes stay unchanged. */
         assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED);
-        assert(leaf_ad(&fixture, DATA_VA + PAGE) == 0);
+        assert(leaf_ad(&fixture, DATA_VA + PAGE) == PTE_ACCESSED);
 
         put_entry(&fixture, 3, DATA_VA + PAGE,
                   DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
@@ -491,6 +490,31 @@ static void verify_cross_page_load(SkrX64RunMode mode) {
         assert(leaf_ad(&fixture, DATA_VA) == 0);
         assert(leaf_ad(&fixture, DATA_VA + PAGE) == 0);
     }
+}
+
+static void verify_backing_fault_accessed(SkrX64RunMode mode, int read_modify_write) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    if (read_modify_write) place_memory_alu(fixture.code[0], 4, 0x01);
+    else place_mov(&fixture, 4, 0);
+    put_entry(&fixture, 3, DATA_VA + PAGE,
+              UNMAPPED_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    const uint64_t registers[16] = {
+        [0] = UINT64_C(0x8877665544332211), [2] = UINT64_C(0x10203040),
+        [3] = DATA_VA + PAGE - 2
+    };
+    uint8_t before[2][PAGE];
+    memcpy(before, fixture.data, sizeof before);
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+    assert(result.memory_status == SKR_MACHINE_UNMAPPED);
+    assert(result.memory_address == DATA_VA + PAGE && result.memory_width == 4);
+    assert(result.guest_pc == CODE_VA && !result.instructions);
+    assert(!memcmp(result.machine.registers, registers, sizeof registers));
+    assert(!memcmp(before, fixture.data, sizeof before));
+    assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, DATA_VA + PAGE) == PTE_ACCESSED);
 }
 
 static void verify_narrow_register_moves(SkrX64RunMode mode) {
@@ -5119,6 +5143,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_ad_failure(mode, 1);
     verify_large_page_protection_fault(mode);
     verify_cross_page_load(mode);
+    verify_backing_fault_accessed(mode, 0);
+    verify_backing_fault_accessed(mode, 1);
     verify_narrow_register_moves(mode);
     verify_narrow_memory_views(mode);
     verify_cross_page_word_mov(mode);
