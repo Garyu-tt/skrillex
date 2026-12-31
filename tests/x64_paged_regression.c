@@ -178,9 +178,9 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    /* The bounded fetch can walk the next page even though RET is not consumed;
-       the page-walk Accessed side effect is still architecturally observable. */
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    /* Decoder lookahead is not architecturally consumed. The staged fetch A/D
+       updates are committed only for lift.bytes_consumed. */
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER);
     put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
@@ -189,19 +189,19 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX);
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_OK);
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     fixture.code[0][PAGE - 1] = 0xcc; /* Reserved by this profile, with complete encoding. */
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
     assert(result.guest_pc == entry && !result.instructions && result.stop_opcode == 0xcc);
     assert(result.mmu_status == SKR_X64_MMU_OK);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 }
 
 static void place_mov(Fixture *fixture, unsigned width, int store) {
