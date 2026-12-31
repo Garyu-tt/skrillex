@@ -110,6 +110,8 @@ def load(path: Path):
     probe = value["hardware_probe"]
     if not isinstance(probe, dict):
         raise ValueError(f"{path}: hardware_probe must be an object")
+    if set(probe) != {"status", "device", "evidence"}:
+        raise ValueError(f"{path}: hardware_probe keys differ from the schema")
     probe_status = probe.get("status")
     device = probe.get("device")
     evidence = probe.get("evidence")
