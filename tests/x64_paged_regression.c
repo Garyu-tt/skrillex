@@ -151,7 +151,7 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
         assert(result.guest_pc == CODE_VA + PAGE - 2 && result.instructions == 1);
         assert(!memcmp(result.machine.registers, fault_registers, sizeof fault_registers));
         assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-        assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+        assert(leaf_ad(&fixture, CODE_VA + PAGE) == (present ? PTE_ACCESSED : 0));
         assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                         CODE_VA, 2 * PAGE, entry, registers,
                                         1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
@@ -490,6 +490,27 @@ static void verify_cross_page_load(SkrX64RunMode mode) {
         assert(leaf_ad(&fixture, DATA_VA) == 0);
         assert(leaf_ad(&fixture, DATA_VA + PAGE) == 0);
     }
+}
+
+static void verify_1g_fetch_backing_fault_accessed(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t one_gib_base = UINT64_C(0x80000000);
+    put_entry(&fixture, 1, CODE_VA,
+              one_gib_base | PTE_PRESENT | PTE_USER | PTE_PS);
+    const uint64_t registers[16] = {
+        [0] = UINT64_C(0x8877665544332211),
+        [1] = UINT64_C(0x1020304050607080)
+    };
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+    assert(result.memory_status == SKR_MACHINE_UNMAPPED);
+    assert(result.memory_address == CODE_VA && result.memory_width == 1);
+    assert(result.guest_pc == CODE_VA && !result.instructions);
+    assert(!memcmp(result.machine.registers, registers, sizeof registers));
+    assert((get_entry(&fixture, 1, CODE_VA) & (PTE_ACCESSED | PTE_DIRTY)) == PTE_ACCESSED);
+    assert((get_entry(&fixture, 0, CODE_VA) & PTE_ACCESSED) != 0);
 }
 
 static void verify_backing_fault_accessed(SkrX64RunMode mode, int operation) {
@@ -5164,6 +5185,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_backing_fault_accessed(mode, 0); /* read */
     verify_backing_fault_accessed(mode, 1); /* read-modify-write */
     verify_backing_fault_accessed(mode, 2); /* write-only */
+    verify_1g_fetch_backing_fault_accessed(mode);
     verify_fetch_backing_fault_accessed(mode);
     verify_narrow_register_moves(mode);
     verify_narrow_memory_views(mode);
