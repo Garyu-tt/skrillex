@@ -920,7 +920,7 @@ static void check_system_dword_or_immediate(UsirProgram *program) {
                     (int)rejected_status);
             for (size_t byte = 0; byte < rejected[i].length; ++byte)
                 fprintf(stderr, " %02x", rejected[i].bytes[byte]);
-            fputc('\\n', stderr);
+            fputc('\n', stderr);
         }
         assert(rejected_status == USIR_STATUS_UNSUPPORTED);
         assert(!result.instruction_count && !result.bytes_consumed &&
@@ -962,7 +962,7 @@ static void check_system_gs_qword_add(UsirProgram *program) {
         .defined_flags = ALL_FLAGS,
         .memory = ram,
         .memory_size = sizeof ram,
-        /* System-mode GS operands are projected to the isolated buffer at offset zero. */
+        /* System-mode GS is projected to offset zero in this isolated fixture. */
         .memory_base = 0
     };
     machine.registers[0] = UINT64_C(0x80);
