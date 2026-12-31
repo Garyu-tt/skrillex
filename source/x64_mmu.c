@@ -180,8 +180,8 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
     SkrX64MmuStatus status = walk_pages(machine, config, linear, access, cpl,
                                         result, &walk);
     if (status != SKR_X64_MMU_OK) {
-        /* Intel specifies the PDE Accessed bit on a page-level protection fault.
-           The leaf PTE Accessed bit remains model-specific for this fault path. */
+        /* Preserve the directory-level Accessed side effect on protection faults.
+           Other paging levels and large-page fault cases remain unqualified here. */
         if (status == SKR_X64_MMU_PAGE_FAULT &&
             (result->page_fault_error & SKR_X64_MMU_PF_PRESENT) &&
             !(result->page_fault_error & SKR_X64_MMU_PF_RESERVED)) {
