@@ -5030,7 +5030,8 @@ static void verify_large_page_protection_fault(SkrX64RunMode mode) {
     const uint64_t registers[16] = {
         [0] = UINT64_C(0x8877665544332211), [3] = large_va
     };
-    const uint8_t before[PAGE] = {0};
+    uint8_t before[PAGE];
+    memcpy(before, fixture.data[0], sizeof before);
     SkrX64RunResult result;
 
     assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
