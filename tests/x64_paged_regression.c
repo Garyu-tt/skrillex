@@ -963,8 +963,9 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
         unsigned calls = 0;
         if (split || width == 1) {
             const uint64_t fault_address = split ? DATA_VA + PAGE : DATA_VA + first;
-            const uint64_t fault_leaf = split ? DATA_VA + PAGE : DATA_VA;
-            const uint64_t original_leaf = split ? second_entry : first_entry;
+            const size_t fault_page = split || first + width > PAGE ? 1u : 0u;
+            const uint64_t fault_leaf = DATA_VA + fault_page * PAGE;
+            const uint64_t original_leaf = fault_page ? second_entry : first_entry;
             assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
                                         SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
                                         observed_read, observed_write) == SKR_MACHINE_OK);
@@ -992,11 +993,14 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 /* Every completed page walk publishes Accessed, including a
                    present protection fault and a later physical-device fault.
                    A not-present leaf is not reached; Dirty stays suppressed. */
+                const size_t fault_page = split || first + width > PAGE ? 1u : 0u;
                 const uint64_t first_fault_expected = split
                     ? (first_entry | PTE_ACCESSED)
-                    : (denied[fault] ? (denied[fault] | PTE_ACCESSED) : first_entry);
-                const uint64_t second_fault_expected = split
-                    ? (denied[fault] != 0 ? (denied[fault] | PTE_ACCESSED) : denied[fault])
+                    : (fault_page == 0
+                        ? (denied[fault] ? (denied[fault] | PTE_ACCESSED) : denied[fault])
+                        : first_entry);
+                const uint64_t second_fault_expected = fault_page == 1
+                    ? (denied[fault] ? (denied[fault] | PTE_ACCESSED) : denied[fault])
                     : second_entry;
                 const uint64_t first_fault_actual = get_entry(&fixture, 3, DATA_VA);
                 const uint64_t second_fault_actual = get_entry(&fixture, 3, DATA_VA + PAGE);
