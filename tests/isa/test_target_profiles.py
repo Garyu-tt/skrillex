@@ -219,6 +219,7 @@ rejected("list-catalog-scope", lambda p: p["source_isa"].update(catalog_scope=[]
 rejected("object-catalog-scope", lambda p: p["source_isa"].update(catalog_scope={}))
 rejected("null-target-object", lambda p: p.update(target_cpu=None))
 rejected("list-probe-object", lambda p: p.update(hardware_probe=[]))
+rejected("extra-hardware-probe-field", lambda p: p["hardware_probe"].update(unreviewed_claim=True))
 rejected("string-policy-object", lambda p: p.update(policy="strict"))
 rejected("null-status", lambda p: p.update(status=None))
 rejected("list-status", lambda p: p.update(status=[]))
