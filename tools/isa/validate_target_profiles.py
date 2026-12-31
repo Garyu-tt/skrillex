@@ -131,7 +131,9 @@ def load(path: Path):
         raise ValueError(f"{path}: policy must be an object")
     if set(policy) != {"unknown_features", "later_architecture_extensions", "physical_support_claim"}:
         raise ValueError(f"{path}: policy keys differ from the schema")
-    if policy.get("unknown_features") != "disabled" or policy.get("physical_support_claim") is not (probe["status"] == "passed"):
+    if (policy.get("unknown_features") != "disabled" or
+            policy.get("later_architecture_extensions") != "reject-unless-probed-and-qualified" or
+            policy.get("physical_support_claim") is not (probe["status"] == "passed")):
         raise ValueError(f"{path}: policy must not claim unprobed physical support")
     if probe["status"] != "passed" and target["enabled_optional_extensions"]:
         raise ValueError(f"{path}: optional features require a passed physical probe")
