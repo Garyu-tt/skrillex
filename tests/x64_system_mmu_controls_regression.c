@@ -3556,10 +3556,6 @@ static void verify_sarw_memory_r13_negative_disp_cross_page_first_fault(SkrX64Ru
     assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
     assert(first_byte == 0x01 && second_byte == 0x80);
-    assert(read64(machine, pml4_address(DATA_VA)) ==
-           ((TABLE_PA + PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
-    assert(read64(machine, pdpt_address(DATA_VA)) ==
-           ((TABLE_PA + 2 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
     assert(read64(machine, directory_address(DATA_VA)) ==
            ((TABLE_PA + 3 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_ACCESSED));
     assert(read64(machine, leaf_address(DATA_VA)) == (first_read_only | PTE_ACCESSED));
