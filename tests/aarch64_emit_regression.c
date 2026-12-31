@@ -728,6 +728,79 @@ static void stateful_shift_fixture(UsirOpcode opcode) {
     }
 }
 
+static void stateful_narrow_ashr_fixture(void) {
+    const UsirType type = usir_type_integer(16);
+    const uint64_t counts[] = {0, 1, 2, 15, 16, 17, UINT64_C(0x10001), UINT64_MAX};
+    const uint16_t operands[] = {0x0000, 0x0001, 0x8001, 0x8000, 0xffff, 0x7fff, 0xc001};
+    const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                     NULL, 0, 0, 0);
+    UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                      NULL, 0, 0, 1);
+    assert(input && count);
+    UsirValue shifted = binary(&program, USIR_OP_ASHR, type, input, count);
+    assert(shifted && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                       &shifted, 1, 0, 2) == USIR_STATUS_OK);
+    dispatch_to(&program, UINT32_C(0x2000));
+
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+    /* i16 ASHR must sign-extend before the 32-bit variable arithmetic shift. */
+    const uint32_t sxth = UINT32_C(0x13003d29); /* sxth w9,w9 */
+    const uint32_t asrv = UINT32_C(0x1aca2929); /* asrv w9,w9,w10 */
+    expect_word_sequence(code, code_size, &sxth, 1);
+    expect_word_sequence(code, code_size, &asrv, 1);
+#if defined(__aarch64__) && defined(__linux__)
+    ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+    for (size_t operand_index = 0;
+         operand_index < sizeof operands / sizeof operands[0]; ++operand_index) {
+        for (size_t count_index = 0;
+             count_index < sizeof counts / sizeof counts[0]; ++count_index) {
+            const uint64_t shift = counts[count_index] & UINT16_MAX;
+            const UsirStatus expected_status =
+                shift < 16 ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
+            uint16_t expected = (uint16_t)initial_output;
+            if (expected_status == USIR_STATUS_OK) {
+                const uint16_t value = operands[operand_index];
+                if (shift == 0) {
+                    expected = value;
+                } else if (value & UINT16_C(0x8000)) {
+                    expected = (uint16_t)((value >> shift) |
+                                (uint16_t)(UINT16_MAX << (16 - shift)));
+                } else {
+                    expected = (uint16_t)(value >> shift);
+                }
+            }
+            UsirMachine reference = {.flags = UINT64_C(0x65),
+                                     .defined_flags = UINT64_C(0x6f)};
+            reference.registers[0] = operands[operand_index];
+            reference.registers[1] = counts[count_index];
+            reference.registers[2] = initial_output;
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            const UsirStatus actual = usir_execute(&program, &reference, NULL);
+            assert(actual == expected_status);
+            assert(reference.registers[2] ==
+                   ((initial_output & ~UINT64_C(0xffff)) | expected));
+            assert(reference.flags == UINT64_C(0x65) &&
+                   reference.defined_flags == UINT64_C(0x6f));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == expected_status);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+    }
+#if defined(__aarch64__) && defined(__linux__)
+    release_generated_machine(&executable);
+#endif
+    free(code);
+    usir_program_free(&program);
+}
+
 static void stateful_narrow_alu_fixture(UsirOpcode operation) {
     enum {
         CF = 1u << USIR_FLAG_CARRY, PF = 1u << USIR_FLAG_PARITY, AF = 1u << USIR_FLAG_AUXILIARY,
@@ -1540,6 +1613,7 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
+    stateful_narrow_ashr_fixture();
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();
