@@ -181,7 +181,7 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
                                         result, &walk);
     if (status != SKR_X64_MMU_OK) {
         /* Preserve Accessed side effects for every paging-structure entry reached before a protection fault.
-           Other paging levels and large-page fault cases remain unqualified here. */
+           Large-page fault cases remain unqualified here. */
         if (status == SKR_X64_MMU_PAGE_FAULT &&
             (result->page_fault_error & SKR_X64_MMU_PF_PRESENT) &&
             !(result->page_fault_error & SKR_X64_MMU_PF_RESERVED)) {
