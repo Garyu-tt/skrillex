@@ -1286,8 +1286,11 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
             assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
             assert(!memcmp(result.machine.registers, after_registers, sizeof after_registers));
             assert(!memcmp(fixture.data, expected, sizeof expected));
-            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-            assert(get_entry(&fixture, 3, DATA_VA + PAGE) == denied);
+            /* The first leaf was reached and publishes Accessed before the second-page fault. */
+            assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED));
+            /* A present protection-fault leaf is reached; a not-present leaf is not. */
+            assert(get_entry(&fixture, 3, DATA_VA + PAGE) ==
+                   (present ? (denied | PTE_ACCESSED) : denied));
         }
         put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
         assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
