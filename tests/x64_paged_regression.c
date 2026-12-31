@@ -25,6 +25,7 @@ enum { PAGE = 4096 };
 #define PTE_ACCESSED (UINT64_C(1) << 5)
 #define PTE_DIRTY (UINT64_C(1) << 6)
 #define PTE_NX (UINT64_C(1) << 63)
+#define PTE_PS (UINT64_C(1) << 7)
 
 typedef struct Fixture {
     SkrMachine machine;
@@ -5016,6 +5017,45 @@ static void verify_halt_and_wake(SkrX64RunMode mode) {
     assert(isr == (UINT64_C(1) << (vector % 32))); /* IRETQ does not acknowledge the APIC. */
 }
 
+static void verify_large_page_protection_fault(SkrX64RunMode mode) {
+    const uint64_t large_va = UINT64_C(0x60000000);
+    const uint64_t large_pa = UINT64_C(0x20000000);
+    const uint64_t large_entry = large_pa | PTE_PRESENT | PTE_USER | PTE_PS | PTE_NX;
+    Fixture fixture;
+    init_fixture(&fixture);
+    place_mov(&fixture, 4, 1);
+    put_entry(&fixture, 2, large_va, large_entry);
+    assert(skr_machine_map_ram(&fixture.machine, large_pa, fixture.data[0], PAGE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    const uint64_t registers[16] = {
+        [0] = UINT64_C(0x8877665544332211), [3] = large_va
+    };
+    const uint8_t before[PAGE] = {0};
+    SkrX64RunResult result;
+
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.mmu.linear_address == large_va);
+    assert(result.mmu.page_fault_error ==
+           (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_USER | SKR_X64_MMU_PF_PRESENT));
+    assert(result.memory_address == large_va && result.memory_width == 4);
+    assert(!result.instructions && result.guest_pc == CODE_VA);
+    assert(result.machine.registers[0] == registers[0]);
+    assert(!memcmp(fixture.data[0], before, sizeof before));
+    assert(get_entry(&fixture, 2, large_va) == (large_entry | PTE_ACCESSED));
+
+    put_entry(&fixture, 2, large_va, large_entry | PTE_WRITE);
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 2 && result.guest_pc == CODE_VA + 3);
+    assert(get_entry(&fixture, 2, large_va) ==
+           (large_entry | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+    const uint32_t value = UINT32_C(0x44332211);
+    assert(fixture.data[0][0] == (uint8_t)value);
+    assert(fixture.data[0][1] == (uint8_t)(value >> 8));
+    assert(fixture.data[0][2] == (uint8_t)(value >> 16));
+    assert(fixture.data[0][3] == (uint8_t)(value >> 24));
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
@@ -5038,6 +5078,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_memory_sub_immediate_byte_faults(mode);
     verify_cross_page_ad_failure(mode, 0);
     verify_cross_page_ad_failure(mode, 1);
+    verify_large_page_protection_fault(mode);
     verify_cross_page_load(mode);
     verify_narrow_register_moves(mode);
     verify_narrow_memory_views(mode);
