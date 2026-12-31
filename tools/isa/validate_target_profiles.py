@@ -75,7 +75,7 @@ def load(path: Path):
     if (type(value["schema_version"]) is not int or value["schema_version"] != 1 or not _canonical_identifier(value["profile_id"])):
         raise ValueError(f"{path}: invalid schema version or profile id")
     if not _canonical_identifier(value["status"]):
-        raise ValueError(f"{path}: status must be a non-empty string")
+        raise ValueError(f"{path}: status must be a canonical non-empty identifier")
     source = value["source_isa"]
     if not isinstance(source, dict):
         raise ValueError(f"{path}: source_isa must be an object")
