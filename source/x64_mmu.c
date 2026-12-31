@@ -18,6 +18,7 @@ enum { PAGE_TABLE_LEVELS = 4 };
 typedef struct PageWalkEntry {
     uint64_t address;
     uint8_t low_byte;
+    uint8_t shift;
 } PageWalkEntry;
 
 typedef struct PageWalk {
@@ -138,7 +139,7 @@ static SkrX64MmuStatus walk_pages(const SkrMachine *machine,
 
         if (walk)
             walk->entries[walk->count++] = (PageWalkEntry){
-                result->table_address, (uint8_t)entry
+                result->table_address, (uint8_t)entry, (uint8_t)shift
             };
         allowed &= entry;
         denied |= entry & PAGE_NX;
@@ -178,7 +179,35 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
     PageWalk walk = {0};
     SkrX64MmuStatus status = walk_pages(machine, config, linear, access, cpl,
                                         result, &walk);
-    if (status != SKR_X64_MMU_OK) return status;
+    if (status != SKR_X64_MMU_OK) {
+        /* Intel specifies the PDE Accessed bit on a page-level protection fault.
+           The leaf PTE Accessed bit remains model-specific for this fault path. */
+        if (status == SKR_X64_MMU_PAGE_FAULT &&
+            (result->page_fault_error & SKR_X64_MMU_PF_PRESENT) &&
+            !(result->page_fault_error & SKR_X64_MMU_PF_RESERVED)) {
+            for (unsigned i = 0; i < walk.count; ++i) {
+                const PageWalkEntry *entry = &walk.entries[i];
+                if (entry->shift != 21) continue;
+                if (!(entry->low_byte & PAGE_ACCESSED)) {
+                    uint8_t *target;
+                    result->machine_status = updates->count == SKR_X64_MMU_MAX_AD_UPDATES
+                        ? SKR_MACHINE_RANGE
+                        : skr_machine_ram_write_span(machine, entry->address,
+                                                     sizeof(uint64_t), &target);
+                    if (result->machine_status != SKR_MACHINE_OK) {
+                        result->table_address = entry->address;
+                        result->physical_address = 0;
+                        result->page_size = 0;
+                        return SKR_X64_MMU_AD_UPDATE_FAILED;
+                    }
+                    updates->entries[updates->count++] =
+                        (SkrX64MmuAdUpdate){target, PAGE_ACCESSED};
+                }
+                break;
+            }
+        }
+        return status;
+    }
 
     for (unsigned i = 0; i < walk.count; ++i) {
         uint8_t bits = PAGE_ACCESSED;
