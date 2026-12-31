@@ -130,6 +130,13 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
                PTE_ACCESSED);
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 
+    /* The first instruction (MOV ECX, imm32) retires before the later
+       cross-page instruction-fetch fault. Its architectural register effect
+       must therefore be present in the fault snapshot. */
+    uint64_t fault_registers[16];
+    memcpy(fault_registers, registers, sizeof fault_registers);
+    fault_registers[1] = UINT64_C(0xdeadbe37);
+
     for (unsigned present = 0; present <= 1; ++present) {
         put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
         put_entry(&fixture, 3, CODE_VA + PAGE,
@@ -142,8 +149,7 @@ static void verify_cross_page_instruction(SkrX64RunMode mode) {
                (SKR_X64_MMU_PF_USER | SKR_X64_MMU_PF_INSTRUCTION |
                 (present ? SKR_X64_MMU_PF_PRESENT : 0u)));
         assert(result.guest_pc == CODE_VA + PAGE - 2 && result.instructions == 1);
-        assert(!memcmp(result.machine.registers, registers, sizeof registers));
-        assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
+        assert(!memcmp(result.machine.registers, fault_registers, sizeof fault_registers));
         assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
         assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
         assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
