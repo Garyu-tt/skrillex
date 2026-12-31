@@ -3511,6 +3511,64 @@ static void verify_sarw_memory_r13_negative_disp_cross_page(SkrX64RunMode mode) 
     assert(read64(machine, leaf_address(USER_DATA_VA)) ==
            (second_writable | PTE_ACCESSED | PTE_DIRTY));
     assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
+    assert(state.defined_flags ==
+           (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+}
+
+static void verify_sarw_memory_r13_negative_disp_cross_page_first_fault(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + SARW_MEMORY_R13_NEG;
+    const uint64_t split = USER_DATA_VA - 1;
+    const uint64_t first_read_only = DATA_PA | PTE_PRESENT;
+    const uint64_t first_writable = first_read_only | PTE_WRITE;
+    const uint64_t second_leaf = USER_DATA_PA | PTE_PRESENT | PTE_WRITE;
+    assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x01) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(machine, USER_DATA_PA, 1, 0x80) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), first_read_only);
+    write64(machine, leaf_address(USER_DATA_VA), second_leaf);
+
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[0] = CR0_BASE | SKR_X64_CR0_WP;
+    state.registers[13] = split + 0x20;
+    state.mmu_controls_loaded = 1;
+    state.write_protect = 1;
+    state.nx_enabled = 1;
+    state.cr3_loaded = 1;
+    state.cr3 = prepared.cr3;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+
+    /* The first byte faults: the writable second page must not be partially changed. */
+    assert(verify_page_fault(&fixture, &state, split,
+                             SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 2);
+    uint64_t first_byte = 0, second_byte = 0;
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x01 && second_byte == 0x80);
+    assert(read64(machine, leaf_address(DATA_VA)) == first_read_only);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == second_leaf);
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(state.rip == before.rip && state.cr2 == split);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+
+    /* Grant write access to the first page and retry the identical instruction. */
+    write64(machine, leaf_address(DATA_VA), first_writable);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 5);
+    assert(result.memory_address == split && result.memory_width == 2);
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x00 && second_byte == 0xc0);
+    assert(read64(machine, leaf_address(DATA_VA)) == (first_writable | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == (second_leaf | PTE_ACCESSED | PTE_DIRTY));
+    assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
+    assert(state.defined_flags ==
+           (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
@@ -3545,6 +3603,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_sarw_memory_r13(mode);
     verify_sarw_memory_r13_negative_disp(mode);
     verify_sarw_memory_r13_negative_disp_cross_page(mode);
+    verify_sarw_memory_r13_negative_disp_cross_page_first_fault(mode);
     verify_split_word_memory_register_add(mode);
     verify_locked_memory_add_immediate(mode);
     verify_locked_memory_register_add(mode);
@@ -3601,6 +3660,7 @@ int main(void) {
     puts("AMD64 System SARW word RAM RMW, write fault/retry, cross-page and MMIO: PASS");
     puts("AMD64 System SARW16 R13 signed negative disp8, RAM RMW, flags and native/reference parity: PASS");
     puts("AMD64 System SARW16 R13 negative disp8 cross-page atomic fault/retry: PASS");
+    puts("AMD64 System SARW16 R13 cross-page first-byte write fault/retry: PASS");
     puts("AMD64 serialized LOCK ADD register to dword/qword RAM, flags and split faults: PASS");
     puts("AMD64 serialized LOCK ADD imm8 to dword RAM, including no-op write: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
