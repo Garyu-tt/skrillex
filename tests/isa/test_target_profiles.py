@@ -175,6 +175,13 @@ accepted_disjoint_extension_classes()
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
 accepted("failed-probe-with-evidence", failed_probe)
+valid_non_bmp_probe = copy.deepcopy(BASE)
+valid_non_bmp_probe["hardware_probe"] = {
+    "status": "failed",
+    "device": "Nintendo Switch 🕹️",
+    "evidence": ["probe-log:cpu-features 🧪"]
+}
+accepted("valid-non-bmp-probe-metadata", valid_non_bmp_probe)
 rejected("duplicate-excluded-feature", lambda p: p["target_cpu"].update(excluded_extensions=["SVE", "SVE"]))
 rejected("duplicate-required-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE", "BASE"]))
 rejected("duplicate-enabled-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=["CRC", "CRC"]))
@@ -271,6 +278,6 @@ rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("55 target-profile validation cases passed")
+print("56 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
