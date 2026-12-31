@@ -983,10 +983,12 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
                 assert(!memcmp(result.machine.registers, after_registers, sizeof after_registers));
                 assert(!memcmp(expected, fixture.data, sizeof expected));
-                const uint64_t reached_leaf = denied[fault]
+                /* A/D publication is exercised here only for guest page faults.
+                   The synthetic non-RAM stop is a separate machine-model boundary. */
+                const uint64_t reached_leaf = (!device && denied[fault])
                     ? denied[fault] | PTE_ACCESSED : denied[fault];
                 const uint64_t expected_first = split
-                    ? first_entry | PTE_ACCESSED : reached_leaf;
+                    ? (device ? first_entry : first_entry | PTE_ACCESSED) : reached_leaf;
                 const uint64_t expected_second = split ? reached_leaf : second_entry;
                 assert(get_entry(&fixture, 3, DATA_VA) == expected_first);
                 assert(get_entry(&fixture, 3, DATA_VA + PAGE) == expected_second);
