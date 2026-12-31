@@ -3495,7 +3495,9 @@ static void verify_sarw_memory_r13_negative_disp_cross_page(SkrX64RunMode mode) 
     assert(first_byte == 0x01 && second_byte == 0x80);
     assert(read64(machine, leaf_address(DATA_VA)) == first_leaf);
     assert(read64(machine, leaf_address(USER_DATA_VA)) == second_read_only);
-    assert(state.rflags == before.rflags && !memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(state.rip == before.rip && state.cr2 == USER_DATA_VA);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
 
     /* Once the second page is writable, the same signed-disp8 instruction retries atomically. */
     write64(machine, leaf_address(USER_DATA_VA), second_writable);
