@@ -168,8 +168,8 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     SkrX64RunResult result;
 
     /* The decoder may copy a bounded fetch window across the page boundary.
-       Only bytes consumed by the lifted instruction are staged for A-bit
-       publication; the lookahead-only RET page remains unaccessed. */
+       The completed page walk sets Accessed even when the second byte is
+       lookahead only and is not consumed by the lifted instruction. */
     fixture.code[1][0] = 0xc3;
     assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                     CODE_VA, 2 * PAGE, entry, NULL,
