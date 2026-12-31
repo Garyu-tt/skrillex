@@ -1004,7 +1004,7 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                     second_fault_actual != second_fault_expected) {
                     fprintf(stderr,
                             "OR fault A/D mismatch sample=%zu split=%d width=%u first=%zu fault=%zu "
-                            "denied=%016llx first=%016llx expected=%016llx second=%016llx expected2=%016llx\\n",
+                            "denied=%016llx first=%016llx expected=%016llx second=%016llx expected2=%016llx\n",
                             sample, split, width, first, fault,
                             (unsigned long long)denied[fault],
                             (unsigned long long)first_fault_actual,
