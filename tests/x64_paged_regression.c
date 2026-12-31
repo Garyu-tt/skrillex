@@ -319,8 +319,12 @@ static void verify_cross_page_add_transaction(SkrX64RunMode mode) {
             assert(result.machine.flags == flags_before);
             assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
             assert(!memcmp(expected, fixture.data, sizeof expected));
-            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-            assert(get_entry(&fixture, 3, DATA_VA + PAGE) == second_entry);
+            /* The first leaf was reached before the later fault, so its
+               Accessed bit is retained. The second leaf is reached only when
+               the entry is present and causes a protection fault. */
+            assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED));
+            assert(get_entry(&fixture, 3, DATA_VA + PAGE) ==
+                   (second_entry | (present ? PTE_ACCESSED : 0)));
         }
 
         put_entry(&fixture, 3, DATA_VA + PAGE, second_ro | PTE_WRITE);
@@ -591,8 +595,12 @@ static void verify_cross_page_word_mov(SkrX64RunMode mode) {
             assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_USER |
                    (store ? SKR_X64_MMU_PF_WRITE : 0) | (present ? SKR_X64_MMU_PF_PRESENT : 0)));
             assert(!result.instructions && result.guest_pc == CODE_VA && result.machine.registers[0] == registers[0]);
-            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-            assert(get_entry(&fixture, 3, DATA_VA + PAGE) == second_entry);
+            /* The first leaf was reached before the later fault, so its
+               Accessed bit is retained. The second leaf is reached only when
+               the entry is present and causes a protection fault. */
+            assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED));
+            assert(get_entry(&fixture, 3, DATA_VA + PAGE) ==
+                   (second_entry | (present ? PTE_ACCESSED : 0)));
             assert(!memcmp(fixture.data, expected, sizeof expected));
         }
 
