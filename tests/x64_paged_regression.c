@@ -167,10 +167,9 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     const uint64_t entry = CODE_VA + PAGE - 1;
     SkrX64RunResult result;
 
-    /* The decoder may copy a bounded fetch window across the page boundary,
-       but speculative bytes are not committed as architectural fetches.
-       stage_fetch_ad() publishes A only for bytes consumed by the decoded
-       instruction, so the unconsumed RET page remains unaccessed. */
+    /* The decoder may copy a bounded fetch window across the page boundary.
+       Only bytes consumed by the lifted instruction are staged for A-bit
+       publication; the lookahead-only RET page remains unaccessed. */
     fixture.code[1][0] = 0xc3;
     assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
                                     CODE_VA, 2 * PAGE, entry, NULL,
@@ -178,9 +177,8 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    /* The bounded fetch can walk the next page even though RET is not consumed;
-       the page-walk Accessed side effect is still architecturally observable. */
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    /* RET was copied only as lookahead, not consumed by the NOP. */
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER);
     put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
@@ -189,19 +187,52 @@ static void verify_speculative_boundary(SkrX64RunMode mode) {
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
     assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX);
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_OK);
     assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
     assert(result.mmu_status == SKR_X64_MMU_OK);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
 
     fixture.code[0][PAGE - 1] = 0xcc; /* Reserved by this profile, with complete encoding. */
     assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
     assert(result.guest_pc == entry && !result.instructions && result.stop_opcode == 0xcc);
     assert(result.mmu_status == SKR_X64_MMU_OK);
-    assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, CODE_VA + PAGE) == 0);
+}
+
+static void verify_speculative_boundary_large_page_edge(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    /* Put the first byte at the end of a 2 MiB region. The decoder's
+       bounded fetch window therefore walks a second PDE as well as a
+       second PTE, although only the first NOP retires under this budget. */
+    const uint64_t code = UINT64_C(0x501ff000);
+    const uint64_t next = code + PAGE;
+    for (unsigned level = 0; level < 2; ++level)
+        put_entry(&fixture, level, code,
+                  (TABLE_PA + (level + 1) * PAGE) |
+                  PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(&fixture, 2, code,
+              (TABLE_PA + 3 * PAGE) | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(&fixture, 2, next,
+              (TABLE_PA + 3 * PAGE) | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(&fixture, 3, code, CODE_PA0 | PTE_PRESENT | PTE_USER);
+    put_entry(&fixture, 3, next, CODE_PA1 | PTE_PRESENT | PTE_USER);
+    fixture.code[0][PAGE - 1] = 0x90;
+    fixture.code[1][0] = 0xc3;
+
+    SkrX64RunResult result;
+    assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
+                                    code, 2 * PAGE, code + PAGE - 1, NULL,
+                                    1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.guest_pc == next);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+    assert(leaf_ad(&fixture, code) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, next) == 0);
+    assert((get_entry(&fixture, 2, code) & PTE_ACCESSED) != 0);
+    assert((get_entry(&fixture, 2, next) & PTE_ACCESSED) == 0);
 }
 
 static void place_mov(Fixture *fixture, unsigned width, int store) {
@@ -5167,6 +5198,7 @@ static void verify_large_page_protection_fault(SkrX64RunMode mode) {
 static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
+    verify_speculative_boundary_large_page_edge(mode);
     verify_cross_page_store(mode);
     verify_cross_page_add_transaction(mode);
     verify_qword_and_transaction(mode);
