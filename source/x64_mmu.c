@@ -180,7 +180,7 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
     SkrX64MmuStatus status = walk_pages(machine, config, linear, access, cpl,
                                         result, &walk);
     if (status != SKR_X64_MMU_OK) {
-        /* Preserve the directory-level Accessed side effect on protection faults.
+        /* Preserve Accessed side effects for every paging-structure entry reached before a protection fault.
            Other paging levels and large-page fault cases remain unqualified here. */
         if (status == SKR_X64_MMU_PAGE_FAULT &&
             (result->page_fault_error & SKR_X64_MMU_PF_PRESENT) &&
