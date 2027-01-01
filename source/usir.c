@@ -52,7 +52,28 @@ static void set_error(UsirProgram *program, UsirStatus status,
 }
 
 void usir_program_init(UsirProgram *program) {
-    if (program) memset(program, 0, sizeof *program);
+    if (!program) return;
+    memset(program, 0, sizeof *program);
+}
+
+UsirStatus usir_program_init_borrowed(UsirProgram *program,
+                                      UsirInstruction *instructions,
+                                      size_t instruction_capacity,
+                                      UsirType *value_types,
+                                      size_t value_capacity) {
+    if (!program || (instruction_capacity && !instructions) ||
+        (value_capacity && !value_types) ||
+        instruction_capacity > SIZE_MAX / sizeof *instructions ||
+        value_capacity > SIZE_MAX / sizeof *value_types)
+        return USIR_STATUS_INVALID_PROGRAM;
+    memset(program, 0, sizeof *program);
+    program->instructions = instructions;
+    program->instruction_capacity = instruction_capacity;
+    program->value_types = value_types;
+    program->value_capacity = value_capacity;
+    program->status = USIR_STATUS_OK;
+    program->borrowed_buffers = 1;
+    return USIR_STATUS_OK;
 }
 
 void usir_program_reset(UsirProgram *program) {
@@ -65,13 +86,16 @@ void usir_program_reset(UsirProgram *program) {
 
 void usir_program_free(UsirProgram *program) {
     if (!program) return;
-    free(program->instructions);
-    free(program->value_types);
+    if (!program->borrowed_buffers) {
+        free(program->instructions);
+        free(program->value_types);
+    }
     memset(program, 0, sizeof *program);
 }
 
 static int reserve_instructions(UsirProgram *program, size_t needed) {
     if (needed <= program->instruction_capacity) return 1;
+    if (program->borrowed_buffers) return 0;
     size_t capacity = program->instruction_capacity
                           ? program->instruction_capacity
                           : 32;
@@ -90,6 +114,7 @@ static int reserve_instructions(UsirProgram *program, size_t needed) {
 
 static int reserve_values(UsirProgram *program, size_t needed) {
     if (needed <= program->value_capacity) return 1;
+    if (program->borrowed_buffers) return 0;
     size_t capacity = program->value_capacity ? program->value_capacity : 32;
     while (capacity < needed) {
         if (capacity > SIZE_MAX / 2) return 0;
