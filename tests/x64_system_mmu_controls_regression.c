@@ -3495,11 +3495,11 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
 
     write64(machine, leaf_address(USER_DATA_VA), second_writable);
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-    assert(result.instructions == 1 && state.rip == first_missing_before.rip + 6);
+    assert(result.instructions == 1 && state.rip == split_before.rip + 6);
     assert(result.memory_address == split && result.memory_width == 2);
-    assert(state.rflags == first_missing_before.rflags);
-    assert(state.defined_flags == first_missing_before.defined_flags);
-    assert(!memcmp(state.registers, first_missing_before.registers, sizeof state.registers));
+    assert(state.rflags == split_before.rflags);
+    assert(state.defined_flags == split_before.defined_flags);
+    assert(!memcmp(state.registers, split_before.registers, sizeof state.registers));
     assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
     assert(first_byte == 0x00 && second_byte == 0xc0);
