@@ -1210,6 +1210,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
         if (instruction->memory_shift) {
+            /* Do not emit dependent SSA operations after a failed checked load. */
+            if (!prior) return 0;
             const UsirValue one = constant(program, 16, 1);
             const UsirValue shifted = binary(program, USIR_OP_ASHR, 16, prior, one);
             const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT,
