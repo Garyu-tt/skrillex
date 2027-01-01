@@ -822,8 +822,11 @@ static void check_truncation(void) {
         assert(skr_elf64_load(file, size, &image) == SKR_ELF64_INVALID_FORMAT);
     assert(skr_elf64_load(NULL, sizeof file, &image) == SKR_ELF64_INVALID_ARGUMENT);
     assert(skr_elf64_load(file, sizeof file, NULL) == SKR_ELF64_INVALID_ARGUMENT);
+    SkrElf64Image unchanged = image;
     assert(skr_elf64_load(file, SKR_ELF64_MAX_FILE_BYTES + 1u, &image) == SKR_ELF64_UNSUPPORTED);
-    assert(!image.bytes);
+    assert(memcmp(&image, &unchanged, sizeof image) == 0);
+    assert(skr_elf64_load(file, SIZE_MAX, &image) == SKR_ELF64_UNSUPPORTED);
+    assert(memcmp(&image, &unchanged, sizeof image) == 0);
 }
 
 int main(void) {
