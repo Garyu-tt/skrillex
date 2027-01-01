@@ -3468,9 +3468,9 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
 
     /* A split word whose second translated page is MMIO must fail before
        either the RAM byte or the device callback is touched. */
-    const split_mmio = USER_DATA_VA - 1;
-    const split_mmio_first = DATA_PA | PTE_PRESENT | PTE_WRITE;
-    const split_mmio_second = device | PTE_PRESENT | PTE_WRITE;
+    const uint64_t split_mmio = USER_DATA_VA - 1;
+    const uint64_t split_mmio_first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t split_mmio_second = device | PTE_PRESENT | PTE_WRITE;
     assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x5a) == SKR_MACHINE_OK);
     write64(machine, leaf_address(DATA_VA), split_mmio_first);
     write64(machine, leaf_address(USER_DATA_VA), split_mmio_second);
