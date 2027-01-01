@@ -202,6 +202,42 @@ static void prepared_execution_fixture(void) {
     usir_free_prepared(NULL);
 }
 
+static void short_scratch_rejection_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i64 = usir_type_integer(64);
+    UsirValue value = usir_emit_value(&program, USIR_OP_CONSTANT, i64,
+                                      NULL, 0, UINT64_C(0x123456789abcdef0), 0);
+    assert(value);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) ==
+           USIR_STATUS_OK);
+
+    uint64_t scratch[2] = {0, 0};
+    UsirMachine machine;
+    memset(&machine, 0, sizeof machine);
+    machine.registers[0] = UINT64_C(0xfeedface);
+    machine.next_pc = UINT64_C(0x10203040);
+    machine.exception = 23;
+    uint64_t returned = UINT64_C(0xaaaaaaaaaaaaaaaa);
+
+    assert(usir_execute_with_scratch(&program, &machine, &returned,
+                                     NULL, 2) == USIR_STATUS_INVALID_PROGRAM);
+    assert(usir_execute_with_scratch(&program, &machine, &returned,
+                                     scratch, 0) == USIR_STATUS_OUT_OF_MEMORY);
+    assert(usir_execute_with_scratch(&program, &machine, &returned,
+                                     scratch, 1) == USIR_STATUS_OUT_OF_MEMORY);
+    assert(machine.registers[0] == UINT64_C(0xfeedface));
+    assert(machine.next_pc == UINT64_C(0x10203040));
+    assert(machine.exception == 23 && !machine.exited);
+    assert(returned == UINT64_C(0xaaaaaaaaaaaaaaaa));
+
+    assert(usir_execute_with_scratch(&program, &machine, &returned,
+                                     scratch, 2) == USIR_STATUS_OK);
+    assert(machine.exited && !machine.exception);
+    assert(returned == UINT64_C(0x123456789abcdef0));
+    usir_program_free(&program);
+}
+
 static uint64_t execute_binary_value(UsirOpcode opcode, unsigned bits,
                                      uint64_t left, uint64_t right) {
     UsirProgram program;
@@ -839,6 +875,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     core_ir_fixture();
     prepared_execution_fixture();
+    short_scratch_rejection_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
     validation_boundary_fixture();
