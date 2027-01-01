@@ -3477,8 +3477,13 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     write64(machine, leaf_address(USER_DATA_VA), second_read_only);
     state = before;
     state.registers[12] = split - 0x1c;
+    const SkrX64SystemState split_before = state;
     assert(verify_page_fault(&fixture, &state, USER_DATA_VA,
                              SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 2);
+    assert(state.rip == split_before.rip);
+    assert(state.rflags == split_before.rflags &&
+           state.defined_flags == split_before.defined_flags);
+    assert(!memcmp(state.registers, split_before.registers, sizeof state.registers));
     uint64_t first_byte = 0, second_byte = 0;
     assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
