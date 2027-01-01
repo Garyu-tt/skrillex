@@ -3531,6 +3531,20 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
     assert(first_byte == 0x01 && second_byte == 0x80);
 
+    /* Restoring the missing second leaf must allow the same split write to retry. */
+    write64(machine, leaf_address(USER_DATA_VA), second_writable);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == not_present_before.rip + 6);
+    assert(result.memory_address == split && result.memory_width == 2);
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x00 && second_byte == 0xc0);
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (first_leaf | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+           (second_writable | PTE_ACCESSED | PTE_DIRTY));
+
     /* A not-present first leaf must not publish Accessed on the second leaf. */
     assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x01) == SKR_MACHINE_OK);
     assert(skr_machine_write_le(machine, USER_DATA_PA, 1, 0x80) == SKR_MACHINE_OK);
