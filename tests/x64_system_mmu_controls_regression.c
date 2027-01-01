@@ -3466,6 +3466,35 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     assert(read64(machine, leaf_address(DATA_VA)) == (device | PTE_PRESENT | PTE_WRITE));
 
+    /* A split word whose second translated page is MMIO must fail before
+       either the RAM byte or the device callback is touched. */
+    const split_mmio = USER_DATA_VA - 1;
+    const split_mmio_first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const split_mmio_second = device | PTE_PRESENT | PTE_WRITE;
+    assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x5a) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), split_mmio_first);
+    write64(machine, leaf_address(USER_DATA_VA), split_mmio_second);
+    SkrX64SystemState split_mmio_state = before;
+    split_mmio_state.registers[12] = split_mmio - 0x1c;
+    const SkrX64SystemState split_mmio_before = split_mmio_state;
+    assert(run(&fixture, &prepared, &split_mmio_state, 1, mode, &result) ==
+           SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM &&
+           result.mmu_status == SKR_X64_MMU_OK);
+    assert(result.memory_address == split_mmio && result.memory_width == 2);
+    assert(!result.instructions && !result.mmio_accesses && !calls);
+    assert(split_mmio_state.rip == split_mmio_before.rip);
+    assert(split_mmio_state.rflags == split_mmio_before.rflags &&
+           split_mmio_state.defined_flags == split_mmio_before.defined_flags);
+    assert(!memcmp(split_mmio_state.registers, split_mmio_before.registers,
+                   sizeof split_mmio_state.registers));
+    uint64_t split_mmio_first_byte = 0;
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1,
+                               &split_mmio_first_byte) == SKR_MACHINE_OK);
+    assert(split_mmio_first_byte == 0x5a);
+    assert(read64(machine, leaf_address(DATA_VA)) == split_mmio_first);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == split_mmio_second);
+
     /* A word crossing into a read-only second page faults atomically, then retries. */
     const uint64_t split = USER_DATA_VA - 1;
     const uint64_t first_leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
