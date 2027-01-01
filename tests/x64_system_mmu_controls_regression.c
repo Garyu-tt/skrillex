@@ -3505,6 +3505,40 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(USER_DATA_VA)) ==
            (second_writable | PTE_ACCESSED | PTE_DIRTY));
 
+    /* A not-present second leaf must also abort the split preflight without
+       publishing A/D to the first leaf or mutating either operand byte. */
+    assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x01) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(machine, USER_DATA_PA, 1, 0x80) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), first_leaf);
+    write64(machine, leaf_address(USER_DATA_VA), 0);
+    state = before;
+    state.registers[12] = split - 0x1c;
+    const SkrX64SystemState not_present_before = state;
+    assert(verify_page_fault(&fixture, &state, USER_DATA_VA,
+                             SKR_X64_MMU_PF_WRITE, mode) == 2);
+    assert(state.rip == not_present_before.rip);
+    assert(state.rflags == not_present_before.rflags &&
+           state.defined_flags == not_present_before.defined_flags);
+    assert(!memcmp(state.registers, not_present_before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == first_leaf);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == 0);
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x01 && second_byte == 0x80);
+
+    /* Mapping the missing page permits one complete retry. */
+    write64(machine, leaf_address(USER_DATA_VA), second_writable);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 6);
+    assert(result.memory_address == split && result.memory_width == 2);
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x00 && second_byte == 0xc0);
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (first_leaf | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+           (second_writable | PTE_ACCESSED | PTE_DIRTY));
+
     /* Keep this support slice deliberately narrow: LOCK, segment overrides,
        address-size override and REX.W are not part of System SARW16 memory. */
     const uint8_t rejected[][7] = {
