@@ -222,7 +222,7 @@ static void short_scratch_rejection_fixture(void) {
 
     assert(usir_execute_with_scratch(&program, &machine, &returned,
                                      scratch, 1) ==
-           USIR_STATUS_INVALID_PROGRAM);
+           USIR_STATUS_OUT_OF_MEMORY);
     assert(machine.registers[0] == UINT64_C(0xfeedface));
     assert(machine.next_pc == UINT64_C(0x10203040));
     assert(machine.exception == 23 && !machine.exited);
