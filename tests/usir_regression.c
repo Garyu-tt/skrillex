@@ -318,7 +318,7 @@ static void borrowed_storage_init_fixture(void) {
     UsirType *borrowed_types = program.value_types;
     usir_program_reset(&program);
     assert(program.instructions == borrowed_instructions &&
-           program.value_types == borrowed_types &&
+           program.value_types == borrowed_types && program.caller_storage &&
            program.instruction_capacity == 2 && program.value_capacity == 2);
     assert(program.instruction_count == 0 && program.value_count == 0 &&
            program.status == USIR_STATUS_OK);
