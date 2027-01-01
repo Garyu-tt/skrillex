@@ -283,14 +283,18 @@ static void borrowed_storage_single_range_overflow_fixture(void) {
      * dereferenced; the other borrowed range has zero capacity. */
     UsirInstruction *instructions =
         (UsirInstruction *)(uintptr_t)(UINTPTR_MAX - sizeof(UsirInstruction) + 1);
-    assert(usir_program_init_borrowed(&program, instructions, 1, NULL, 0) ==
-           USIR_STATUS_INVALID_PROGRAM);
+    UsirStatus instruction_status =
+        usir_program_init_borrowed(&program, instructions, 1, NULL, 0);
+    assert(instruction_status == USIR_STATUS_INVALID_PROGRAM);
+    (void)instruction_status;
     assert(memcmp(&program, &untouched, sizeof program) == 0);
 
     UsirType *values =
         (UsirType *)(uintptr_t)(UINTPTR_MAX - sizeof(UsirType) + 1);
-    assert(usir_program_init_borrowed(&program, NULL, 0, values, 1) ==
-           USIR_STATUS_INVALID_PROGRAM);
+    UsirStatus value_status =
+        usir_program_init_borrowed(&program, NULL, 0, values, 1);
+    assert(value_status == USIR_STATUS_INVALID_PROGRAM);
+    (void)value_status;
     assert(memcmp(&program, &untouched, sizeof program) == 0);
 }
 
