@@ -273,6 +273,35 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void invalid_shift_count_has_no_partial_effects_fixture(void) {
+    for (uint64_t shift = 8; shift <= 9; ++shift) {
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirType i8 = usir_type_integer(8);
+        UsirValue value = usir_emit_value(
+            &program, USIR_OP_CONSTANT, i8, NULL, 0, 0x80, 0);
+        UsirValue count = usir_emit_value(
+            &program, USIR_OP_CONSTANT, i8, NULL, 0, shift, 0);
+        UsirValue inputs[2] = {value, count};
+        UsirValue shifted = usir_emit_value(
+            &program, USIR_OP_ASHR, i8, inputs, 2, 0, 0);
+        assert(value && count && shifted);
+        assert(usir_emit_effect(&program, USIR_OP_RETURN, &shifted, 1, 0, 0) ==
+               USIR_STATUS_OK);
+
+        UsirMachine machine;
+        machine_begin(&machine, UINT64_C(0x12345678), UINT64_C(0xabcdef),
+                      flag_bit(USIR_FLAG_CARRY) | flag_bit(USIR_FLAG_ZERO));
+        UsirMachine before = machine;
+        uint64_t returned = UINT64_C(0xfeedfacecafebeef);
+        assert(usir_execute(&program, &machine, &returned) ==
+               USIR_STATUS_UNDEFINED_VALUE);
+        assert(memcmp(&machine, &before, sizeof machine) == 0);
+        assert(returned == UINT64_C(0xfeedfacecafebeef));
+        usir_program_free(&program);
+    }
+}
+
 static void validation_boundary_fixture(void) {
     char error[192];
     UsirProgram malformed;
@@ -841,6 +870,7 @@ int main(void) {
     prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
+    invalid_shift_count_has_no_partial_effects_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
