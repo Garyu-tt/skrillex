@@ -1797,6 +1797,41 @@ static void verify_word_memory_sar(SkrX64RunMode mode) {
                (leaf | PTE_ACCESSED | PTE_DIRTY));
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
     }
+
+    /* The two-byte read/modify/write must be preflighted across both pages. */
+    const uint64_t split = USER_DATA_VA - 1;
+    const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+    write64(machine, leaf_address(DATA_VA), first);
+    write64(machine, leaf_address(USER_DATA_VA), second);
+    fixture.data[PAGE_SIZE - 1] = 0x01;
+    fixture.user_data[0] = 0x80;
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[3] = split;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState before = state;
+    assert(verify_page_fault(&fixture, &state, USER_DATA_VA,
+                             SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 2);
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(fixture.data[PAGE_SIZE - 1] == 0x01 && fixture.user_data[0] == 0x80);
+    assert(read64(machine, leaf_address(DATA_VA)) == first);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == second);
+
+    write64(machine, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 3);
+    assert(result.memory_address == split && result.memory_width == 2);
+    assert(state.rflags == (preserved | UINT64_C(0x085)));
+    assert(state.defined_flags == defined);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(fixture.data[PAGE_SIZE - 1] == 0x00 && fixture.user_data[0] == 0xc0);
+    assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+           (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 }
 
 static void verify_rip_relative_immediate_add_sub(SkrX64RunMode mode) {
