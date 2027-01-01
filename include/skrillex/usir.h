@@ -151,6 +151,8 @@ typedef struct UsirProgram {
     size_t value_capacity;
     UsirStatus status;
     char error[192];
+    /* Nonzero when instruction/value buffers may be grown and freed here. */
+    unsigned owns_buffers;
 } UsirProgram;
 
 typedef struct UsirMachine {
@@ -176,6 +178,12 @@ UsirType usir_type_address(unsigned bits, unsigned address_space);
 int usir_type_equal(UsirType left, UsirType right);
 
 void usir_program_init(UsirProgram *program);
+/* Initialize with caller-owned fixed-capacity buffers. Free never releases them. */
+UsirStatus usir_program_init_borrowed(UsirProgram *program,
+                                      UsirInstruction *instructions,
+                                      size_t instruction_capacity,
+                                      UsirType *value_types,
+                                      size_t value_capacity);
 void usir_program_reset(UsirProgram *program);
 void usir_program_free(UsirProgram *program);
 
