@@ -114,7 +114,7 @@ static int reserve_instructions(UsirProgram *program, size_t needed) {
 
 static int reserve_values(UsirProgram *program, size_t needed) {
     if (needed <= program->value_capacity) return 1;
-    if (!program->owns_buffers) return 0;
+    if (program->borrowed_buffers) return 0;
     size_t capacity = program->value_capacity ? program->value_capacity : 32;
     while (capacity < needed) {
         if (capacity > SIZE_MAX / 2) return 0;
