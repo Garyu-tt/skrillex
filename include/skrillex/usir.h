@@ -151,8 +151,8 @@ typedef struct UsirProgram {
     size_t value_capacity;
     UsirStatus status;
     char error[192];
-    /* Nonzero when instruction/value buffers may be grown and freed here. */
-    unsigned owns_buffers;
+    /* Nonzero when both storage buffers belong to the caller. */
+    unsigned borrowed_buffers;
 } UsirProgram;
 
 typedef struct UsirMachine {
