@@ -66,7 +66,7 @@ LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
 	$(LINUX_BZIMAGE) source/usir.c \
 	source/block_cache.c source/x64_lift.c source/x64_run.c source/machine.c source/x64_mmu.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
-HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
+HOST_TESTS = legacy usir usir-no-heap usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
 	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
 AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed linux-bzimage machine x64-aot virtio-split \
@@ -96,6 +96,13 @@ $(BUILD_DIR)/legacy: tests/regression.c source/main.c | $(BUILD_DIR)
 
 $(BUILD_DIR)/usir: tests/usir_regression.c $(CORE) source/main.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/usir-no-heap: tests/usir_no_heap_regression.c source/usir.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_USIR_NO_HEAP=1 -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	@set -e; symbols="$($(NM) -u "$@" | awk '{print $NF}')"; \
+		if printf '%s\\n' "$symbols" | grep -Eq '^(malloc|calloc|realloc|free)$'; then \
+			echo 'USIR no-heap test retained an allocator symbol' >&2; exit 1; \
+		fi
 
 $(BUILD_DIR)/usir-opt: tests/usir_opt_regression.c source/usir.c $(OPTIMIZER) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
