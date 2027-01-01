@@ -1,0 +1,26 @@
+name: USIR no-heap regression
+
+on:
+  push:
+    branches:
+      - test/usir-no-heap-contract-r01
+  pull_request:
+    paths:
+      - source/usir.c
+      - include/skrillex/usir.h
+      - tests/usir_no_heap_regression.c
+      - Makefile
+      - .github/workflows/usir-no-heap.yml
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build no-heap USIR regression
+        run: make -B build/usir-no-heap
+      - name: Run no-heap USIR regression
+        run: ./build/usir-no-heap
