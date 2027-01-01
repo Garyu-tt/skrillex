@@ -3418,6 +3418,33 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
            (first_leaf | PTE_ACCESSED | PTE_DIRTY));
     assert(read64(machine, leaf_address(USER_DATA_VA)) ==
            (second_writable | PTE_ACCESSED | PTE_DIRTY));
+
+    /* Keep this support slice deliberately narrow: LOCK, segment overrides,
+       address-size override and REX.W are not part of System SARW16 memory. */
+    const uint8_t rejected[][7] = {
+        {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c},
+        {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c},
+        {0x65, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c},
+        {0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c},
+        {0x66, 0x49, 0xd1, 0x7c, 0x24, 0x1c, 0x90}
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        memcpy(fixture.control + SARW_MEMORY, rejected[sample], sizeof rejected[sample]);
+        write64(machine, leaf_address(DATA_VA), writable);
+        write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT16_C(0x8001));
+        SkrX64SystemState rejected_state = before;
+        const SkrX64SystemState rejected_before = rejected_state;
+        assert(run(&fixture, &prepared, &rejected_state, 1, mode, &result) ==
+               SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && rejected_state.rip == rejected_before.rip);
+        assert(rejected_state.rflags == rejected_before.rflags &&
+               rejected_state.defined_flags == rejected_before.defined_flags);
+        assert(!memcmp(rejected_state.registers, rejected_before.registers,
+                       sizeof rejected_state.registers));
+        assert(read64(machine, DATA_PA + DATA_OFFSET) ==
+               (sentinel | UINT16_C(0x8001)));
+        assert(read64(machine, leaf_address(DATA_VA)) == writable);
+    }
 }
 
 static void verify_all(SkrX64RunMode mode) {
