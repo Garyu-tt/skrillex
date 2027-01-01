@@ -927,6 +927,32 @@ static void check_pop_decode(UsirProgram *program) {
     assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
 }
 
+static void check_system_word_sar_register(UsirProgram *program) {
+    static const struct {
+        uint64_t input;
+        uint64_t expected;
+        uint64_t flags;
+    } cases[] = {
+        {UINT64_C(0xfeedfaceffff8001), UINT64_C(0xfeedfaceffffc000),
+         FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) | FLAG(PARITY)},
+        {UINT64_C(0x123456789abc0001), UINT64_C(0x123456789abc0000),
+         FLAG(DIRECTION) | FLAG(CARRY) | FLAG(ZERO) | FLAG(PARITY)}
+    };
+    const uint8_t code[] = {0x66, 0xd1, 0xf8}; /* sar ax, 1 */
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code, sizeof code, UINT64_C(0x1000), 1,
+                                     program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; ++index) {
+        UsirMachine machine = {.flags = ALL_FLAGS, .defined_flags = ALL_FLAGS};
+        machine.registers[0] = cases[index].input;
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.registers[0] == cases[index].expected);
+        assert(machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
+        assert((machine.flags & machine.defined_flags) == cases[index].flags);
+    }
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -995,6 +1021,7 @@ int main(void) {
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
     check_system_instruction_decode(&program);
+    check_system_word_sar_register(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
     check_pop_decode(&program);
