@@ -897,10 +897,10 @@ static void check_system_sarw_memory(UsirProgram *program) {
      * genuine SSA-value exhaustion from an unrelated early rejection. */
     {
         UsirProgram roomy;
-        UsirInstruction roomy_code[16];
-        UsirType roomy_types[16];
-        assert(usir_program_init_borrowed(&roomy, roomy_code, 16,
-                                          roomy_types, 16) == USIR_STATUS_OK);
+        UsirInstruction roomy_code[128];
+        UsirType roomy_types[128];
+        assert(usir_program_init_borrowed(&roomy, roomy_code, 128,
+                                          roomy_types, 128) == USIR_STATUS_OK);
         SkrX64LiftResult accepted;
         assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
                                          &roomy, &accepted) == USIR_STATUS_OK);
