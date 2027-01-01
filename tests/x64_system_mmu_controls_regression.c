@@ -172,7 +172,8 @@ typedef struct Fixture {
     SkrMachine machine;
     SkrX64Lapic lapic;
     uint8_t tables[4 * PAGE_SIZE];
-    uint8_t control[sizeof control_code];
+    /* Leave a full executable page so boundary/prefix rejection fixtures stay in-bounds. */
+    uint8_t control[PAGE_SIZE];
     uint8_t target[sizeof target_code];
     uint8_t gdt[PAGE_SIZE];
     uint8_t idt[PAGE_SIZE];
@@ -3428,6 +3429,7 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
         {0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c},
         {0x66, 0x49, 0xd1, 0x7c, 0x24, 0x1c, 0x90}
     };
+    assert(SARW_MEMORY + sizeof rejected[0] <= sizeof fixture.control);
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + SARW_MEMORY, rejected[sample], sizeof rejected[sample]);
         write64(machine, leaf_address(DATA_VA), writable);
