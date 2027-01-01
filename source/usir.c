@@ -105,6 +105,16 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
     if (instruction_capacity > SIZE_MAX / sizeof *instructions ||
         value_capacity > SIZE_MAX / sizeof *value_types)
         return USIR_STATUS_OUT_OF_MEMORY;
+    /* Check each non-empty range independently. A zero-capacity peer must
+     * not suppress end-address overflow validation for the other range. */
+    const size_t instruction_bytes = instruction_capacity * sizeof *instructions;
+    const size_t value_bytes = value_capacity * sizeof *value_types;
+    const uintptr_t instruction_start = (uintptr_t)instructions;
+    const uintptr_t value_start = (uintptr_t)value_types;
+    if ((instruction_bytes &&
+         instruction_bytes > UINTPTR_MAX - instruction_start) ||
+        (value_bytes && value_bytes > UINTPTR_MAX - value_start))
+        return USIR_STATUS_INVALID_PROGRAM;
     usir_program_init(program);
     program->instructions = instructions;
     program->instruction_capacity = instruction_capacity;
