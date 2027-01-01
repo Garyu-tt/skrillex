@@ -212,10 +212,11 @@ static void short_scratch_rejection_fixture(void) {
     assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) ==
            USIR_STATUS_OK);
 
-    struct { uint64_t values[2]; uint64_t guard; } guarded_scratch = {
-        .values = {0, 0}, .guard = UINT64_C(0xcafebabedeadbeef)
+    uint64_t guarded_scratch[2] = {
+        0, UINT64_C(0xcafebabedeadbeef)
     };
-    uint64_t *scratch = guarded_scratch.values;
+    uint64_t *scratch = guarded_scratch;
+    uint64_t adequate_scratch[2] = {0, 0};
     uint8_t memory[4] = {0x11, 0x22, 0x33, 0x44};
     UsirMachine machine;
     memset(&machine, 0, sizeof machine);
@@ -243,13 +244,13 @@ static void short_scratch_rejection_fixture(void) {
     assert(memory[0] == 0x11 && memory[1] == 0x22 &&
            memory[2] == 0x33 && memory[3] == 0x44);
     assert(returned == UINT64_C(0xaaaaaaaaaaaaaaaa));
-    assert(guarded_scratch.guard == UINT64_C(0xcafebabedeadbeef));
+    assert(guarded_scratch[1] == UINT64_C(0xcafebabedeadbeef));
 
     assert(usir_execute_with_scratch(&program, &machine, &returned,
-                                     scratch, 2) == USIR_STATUS_OK);
+                                     adequate_scratch, 2) == USIR_STATUS_OK);
     assert(machine.exited && !machine.exception);
     assert(returned == UINT64_C(0x123456789abcdef0));
-    assert(guarded_scratch.guard == UINT64_C(0xcafebabedeadbeef));
+    assert(guarded_scratch[1] == UINT64_C(0xcafebabedeadbeef));
     usir_program_free(&program);
 }
 
