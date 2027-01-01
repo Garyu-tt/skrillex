@@ -213,7 +213,8 @@ static void short_scratch_rejection_fixture(void) {
            USIR_STATUS_OK);
 
     struct { uint64_t values[2]; uint64_t guard; } guarded_scratch = {
-        .values = {0, 0}, .guard = UINT64_C(0xcafebabedeadbeef)
+        .values = {UINT64_C(0x1122334455667788), UINT64_C(0x8877665544332211)},
+        .guard = UINT64_C(0xcafebabedeadbeef)
     };
     uint64_t *scratch = guarded_scratch.values;
     uint8_t memory[4] = {0x11, 0x22, 0x33, 0x44};
@@ -243,6 +244,8 @@ static void short_scratch_rejection_fixture(void) {
     assert(memory[0] == 0x11 && memory[1] == 0x22 &&
            memory[2] == 0x33 && memory[3] == 0x44);
     assert(returned == UINT64_C(0xaaaaaaaaaaaaaaaa));
+    assert(scratch[0] == UINT64_C(0x1122334455667788));
+    assert(scratch[1] == UINT64_C(0x8877665544332211));
     assert(guarded_scratch.guard == UINT64_C(0xcafebabedeadbeef));
 
     assert(usir_execute_with_scratch(&program, &machine, &returned,
