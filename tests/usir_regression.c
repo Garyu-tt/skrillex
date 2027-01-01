@@ -297,6 +297,23 @@ static void borrowed_storage_overlap_fixture(void) {
     assert(program.caller_storage && program.instructions == instructions &&
            program.value_types == values);
     usir_program_free(&program);
+
+    /* Adjacent caller-owned ranges are valid: the exclusive end of the
+     * instruction range is exactly the start of the value-type range. */
+    struct {
+        UsirInstruction instructions[1];
+        UsirType value_types[1];
+    } adjacent;
+    assert(usir_program_init_borrowed(&program, adjacent.instructions, 1,
+                                      adjacent.value_types, 1) ==
+           USIR_STATUS_OK);
+    usir_program_free(&program);
+
+    /* An empty range owns no bytes and may share the other range's address. */
+    assert(usir_program_init_borrowed(&program, storage.instructions, 0,
+                                      storage.value_types, 1) ==
+           USIR_STATUS_OK);
+    usir_program_free(&program);
 }
 
 static void validation_boundary_fixture(void) {
