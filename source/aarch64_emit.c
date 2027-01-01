@@ -455,13 +455,17 @@ static SkrAarch64EmitStatus preflight_machine(
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
-        case USIR_OP_ASHR:
-            if (!scalar_width(instruction->type))
+        case USIR_OP_ASHR: {
+            const int narrow_sar = opcode == USIR_OP_ASHR &&
+                instruction->type.kind == USIR_TYPE_INTEGER &&
+                instruction->type.lanes == 1 && instruction->type.bits == 16;
+            if (!scalar_width(instruction->type) && !narrow_sar)
                 return unsupported_machine_type(result, index, opcode,
-                                                "stateful shift type is not i32/i64");
-            emitted = 7;
+                                                "stateful shift type is not i32/i64 (or i16 ASHR)");
+            emitted = 7 + (narrow_sar ? 1 : 0);
             plan->has_undefined_exit = 1;
             break;
+        }
         case USIR_OP_GET_FLAG:
             if (!machine_i1(instruction->type))
                 return unsupported_machine_type(
@@ -973,6 +977,11 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     emit_spill_load(output, offset, 10, instruction->inputs[1]);
     emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
     emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+    if (bits == 16) {
+        /* Only i16 ASHR is admitted: sign-extend the low word before a W-register ASRV. */
+        emit_word(output, offset, UINT32_C(0x13003c00) |
+                  UINT32_C(9) << 5 | UINT32_C(9)); /* sxth w9,w9 */
+    }
     const uint32_t base = bits == 64 ? UINT32_C(0x9ac02000) : UINT32_C(0x1ac02000);
     uint32_t operation = base;
     if (instruction->opcode == USIR_OP_LSHR) operation |= UINT32_C(0x400); /* LSRV */
