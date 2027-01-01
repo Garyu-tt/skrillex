@@ -843,27 +843,18 @@ static void check_system_sarw_memory(UsirProgram *program) {
         SkrX64LiftResult exhausted;
         assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
                                          &bounded, &exhausted) == USIR_STATUS_OUT_OF_MEMORY);
-        assert(bounded.status == USIR_STATUS_OUT_OF_MEMORY);
+        /* The lift API rolls back the partial IR on failure. The status is
+         * retained in the result while the reusable program is reset cleanly. */
         assert(exhausted.status == USIR_STATUS_OUT_OF_MEMORY &&
-               !exhausted.bytes_consumed && !exhausted.instruction_count);
-        assert(bounded.instruction_count == 3);
-        int saw_register = 0, saw_displacement = 0, saw_address_add = 0;
-        for (size_t i = 0; i < bounded.instruction_count; ++i) {
-            const UsirOpcode opcode = (UsirOpcode)bounded.instructions[i].opcode;
-            saw_register |= opcode == USIR_OP_GET_REGISTER;
-            saw_displacement |= opcode == USIR_OP_CONSTANT;
-            saw_address_add |= opcode == USIR_OP_IADD;
-            assert(opcode != USIR_OP_LOAD && opcode != USIR_OP_ASHR &&
-                   opcode != USIR_OP_EXTRACT_BIT && opcode != USIR_OP_STORE &&
-                   opcode != USIR_OP_SET_FLAG && opcode != USIR_OP_UNDEFINE_FLAG);
-        }
-        assert(saw_register && saw_displacement && saw_address_add);
+               !exhausted.bytes_consumed && !exhausted.instruction_count &&
+               !exhausted.memory_access.width);
+        assert(bounded.status == USIR_STATUS_OK &&
+               !bounded.instruction_count && !bounded.value_count);
         usir_program_free(&bounded);
     }
 
-    /* Exercise the earlier allocation boundaries too: failure while
-     * emitting the displacement or effective-address add must not leave a
-     * partial LOAD or any dependent SARW16 operation in the borrowed program. */
+    /* Failures while emitting the displacement or effective-address add
+     * must roll back every partial instruction and SSA value as well. */
     for (size_t capacity = 1; capacity < 3; ++capacity) {
         UsirProgram partial;
         UsirInstruction partial_code[2];
@@ -873,16 +864,11 @@ static void check_system_sarw_memory(UsirProgram *program) {
         SkrX64LiftResult partial_result;
         assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
                                          &partial, &partial_result) == USIR_STATUS_OUT_OF_MEMORY);
-        assert(partial.status == USIR_STATUS_OUT_OF_MEMORY);
         assert(partial_result.status == USIR_STATUS_OUT_OF_MEMORY &&
-               !partial_result.bytes_consumed && !partial_result.instruction_count);
-        assert(partial.instruction_count == capacity);
-        for (size_t i = 0; i < partial.instruction_count; ++i) {
-            const UsirOpcode opcode = (UsirOpcode)partial.instructions[i].opcode;
-            assert(opcode != USIR_OP_LOAD && opcode != USIR_OP_ASHR &&
-                   opcode != USIR_OP_EXTRACT_BIT && opcode != USIR_OP_STORE &&
-                   opcode != USIR_OP_SET_FLAG && opcode != USIR_OP_UNDEFINE_FLAG);
-        }
+               !partial_result.bytes_consumed && !partial_result.instruction_count &&
+               !partial_result.memory_access.width);
+        assert(partial.status == USIR_STATUS_OK &&
+               !partial.instruction_count && !partial.value_count);
         usir_program_free(&partial);
     }
 
