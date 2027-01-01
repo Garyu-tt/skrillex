@@ -827,8 +827,24 @@ static void check_system_sarw_memory(UsirProgram *program) {
         .memory_base = UINT64_C(0x101b)
     };
     fault.registers[12] = UINT64_C(0x1000);
+    for (unsigned reg = 0; reg < 32; ++reg)
+        if (reg != 12) fault.registers[reg] = UINT64_C(0xfeed000000000000) | reg;
+    fault.flags |= FLAG(DIRECTION) | FLAG(OVERFLOW) | FLAG(ZERO);
+    fault.defined_flags = ALL_FLAGS;
+    fault.next_pc = pc;
+    fault.exception = UINT32_C(0x5a5a);
+    uint64_t fault_registers[32];
+    memcpy(fault_registers, fault.registers, sizeof fault_registers);
+    const uint64_t fault_flags = fault.flags;
+    const uint64_t fault_defined_flags = fault.defined_flags;
+    const uint64_t fault_next_pc = fault.next_pc;
+    const uint32_t fault_exception = fault.exception;
+    const unsigned fault_exited = fault.exited;
     assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
-    assert(!fault.exited);
+    assert(!memcmp(fault.registers, fault_registers, sizeof fault_registers));
+    assert(fault.flags == fault_flags && fault.defined_flags == fault_defined_flags);
+    assert(fault.next_pc == fault_next_pc && fault.exception == fault_exception);
+    assert(fault.exited == fault_exited);
     assert(!memcmp(short_ram, (const uint8_t[]){0xa5, 0x01, 0x80, 0x5a}, sizeof short_ram));
 
     for (size_t length = 1; length < sizeof code; ++length) {
