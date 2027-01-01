@@ -1,0 +1,27 @@
+name: USIR borrowed overlap regression
+
+on:
+  push:
+    branches:
+      - 'test/usir-borrowed-overlap-adjacency-*'
+    paths:
+      - '.github/workflows/usir-overlap-regression.yml'
+      - 'include/skrillex/usir.h'
+      - 'source/usir.c'
+      - 'tests/usir_regression.c'
+      - 'Makefile'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build USIR regression
+        run: make -B build/usir
+      - name: Run USIR regression
+        run: ./build/usir
