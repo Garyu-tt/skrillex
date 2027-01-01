@@ -892,6 +892,27 @@ static void check_system_sarw_memory(UsirProgram *program) {
         usir_program_free(&values_bounded);
     }
 
+    /* Positive control: the identical instruction must lift when both
+     * independent borrowed capacities are sufficient. This distinguishes a
+     * genuine SSA-value exhaustion from an unrelated early rejection. */
+    {
+        UsirProgram roomy;
+        UsirInstruction roomy_code[16];
+        UsirType roomy_types[16];
+        assert(usir_program_init_borrowed(&roomy, roomy_code, 16,
+                                          roomy_types, 16) == USIR_STATUS_OK);
+        SkrX64LiftResult accepted;
+        assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
+                                         &roomy, &accepted) == USIR_STATUS_OK);
+        assert(accepted.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+               accepted.bytes_consumed == sizeof code &&
+               accepted.instruction_count == 1 &&
+               accepted.memory_access.width == 2 &&
+               accepted.memory_access.is_store &&
+               accepted.memory_access.is_read_modify_write);
+        assert(roomy.instruction_count > 0 && roomy.value_count > 0);
+        usir_program_free(&roomy);
+    }
     for (size_t length = 1; length < sizeof code; ++length) {
         assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
