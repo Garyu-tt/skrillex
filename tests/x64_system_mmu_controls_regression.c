@@ -3341,6 +3341,32 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
 
+    /* A negative disp8 must be sign-extended before the R12-based address is formed. */
+    const size_t negative_offset = SARW_MEMORY + 0x20;
+    const uint64_t negative_rip = CODE_VA + negative_offset;
+    const uint8_t negative_disp_instruction[] = {
+        0x66, 0x41, 0xd1, 0x7c, 0x24, 0xe0
+    }; /* sar word ptr [r12-0x20], 1 */
+    memcpy(fixture.control + negative_offset, negative_disp_instruction,
+           sizeof negative_disp_instruction);
+    write64(machine, leaf_address(DATA_VA), writable);
+    write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT16_C(0x8001));
+    SkrX64SystemState negative_state = before;
+    negative_state.rip = negative_rip;
+    negative_state.registers[12] = address + 0x20;
+    const SkrX64SystemState negative_before = negative_state;
+    assert(run(&fixture, &prepared, &negative_state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && negative_state.rip == negative_rip + 6);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT16_C(0xc000)));
+    assert((negative_state.rflags & arithmetic_mask) == arithmetic_result);
+    assert(!memcmp(negative_state.registers, negative_before.registers,
+                   sizeof negative_state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (writable | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
     /* Differential architectural flag vectors captured from native x86-64 SARW. */
     const struct { uint16_t input; uint16_t output; uint64_t flags; } flag_vectors[] = {
         {0x0000, 0x0000, 0x044},
