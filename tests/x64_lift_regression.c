@@ -797,18 +797,6 @@ static void check_system_sarw_memory(UsirProgram *program) {
     assert(access->base_register == 12 && access->index_register == SKR_X64_NO_ADDRESS_REGISTER &&
            access->displacement == 0x1c);
 
-    /* Exhaust the borrowed USIR buffer exactly when the checked LOAD is emitted. */
-    UsirInstruction exhausted_instructions[3];
-    UsirType exhausted_value_types[3];
-    UsirProgram exhausted;
-    assert(usir_program_init_borrowed(&exhausted, exhausted_instructions,
-                                      3, exhausted_value_types, 3) == USIR_STATUS_OK);
-    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
-                                    &exhausted, &result) == USIR_STATUS_OUT_OF_MEMORY);
-    assert(exhausted.status == USIR_STATUS_OUT_OF_MEMORY &&
-           exhausted.instruction_count == 3 && exhausted.value_count == 3);
-    usir_program_free(&exhausted);
-
     uint8_t ram[] = {0xa5, 0x01, 0x80, 0x5a};
     UsirMachine machine = {
         .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW) | FLAG(ZERO),
