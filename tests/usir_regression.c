@@ -273,6 +273,27 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void borrowed_storage_single_range_overflow_fixture(void) {
+    UsirProgram program;
+    UsirProgram untouched;
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
+
+    /* Synthetic addresses exercise integer end checks and are never
+     * dereferenced; the other borrowed range has zero capacity. */
+    UsirInstruction *instructions =
+        (UsirInstruction *)(uintptr_t)(UINTPTR_MAX - sizeof(UsirInstruction) + 1);
+    assert(usir_program_init_borrowed(&program, instructions, 1, NULL, 0) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    UsirType *values =
+        (UsirType *)(uintptr_t)(UINTPTR_MAX - sizeof(UsirType) + 1);
+    assert(usir_program_init_borrowed(&program, NULL, 0, values, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+}
+
 static void validation_boundary_fixture(void) {
     char error[192];
     UsirProgram malformed;
@@ -841,6 +862,7 @@ int main(void) {
     prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
+    borrowed_storage_single_range_overflow_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
