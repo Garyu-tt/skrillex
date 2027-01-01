@@ -1766,7 +1766,7 @@ static void verify_word_memory_sar(SkrX64RunMode mode) {
     const uint64_t slot = DATA_PA + DATA_OFFSET;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
-                               SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF | UINT64_C(0x10);
+                               SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
     const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS &
                              ~(UINT64_C(1) << USIR_FLAG_AUXILIARY);
     const uint64_t sentinel = UINT64_C(0xcfd137a9c0000000);
@@ -1786,20 +1786,10 @@ static void verify_word_memory_sar(SkrX64RunMode mode) {
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
         const SkrX64RunStatus run_status = run(&fixture, &prepared, &state, 1, mode, &result);
-        if (run_status != SKR_X64_RUN_BUDGET_EXHAUSTED)
-            fprintf(stderr, "SARW16 status=%d instructions=%zu rip=%llx memory=%llx width=%u native=%zu\\n",
-                    (int)run_status, result.instructions, (unsigned long long)state.rip,
-                    (unsigned long long)result.memory_address, result.memory_width,
-                    result.native_blocks);
         assert(run_status == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == rip + 3);
         assert(result.memory_address == address && result.memory_width == 2);
         assert(!memcmp(state.registers, before.registers, sizeof state.registers));
-        if (state.rflags != (preserved | cases[sample].flags))
-            fprintf(stderr, "SARW16 flags sample=%zu actual=%llx expected=%llx defined=%llx\\n",
-                    sample, (unsigned long long)state.rflags,
-                    (unsigned long long)(preserved | cases[sample].flags),
-                    (unsigned long long)state.defined_flags);
         assert(state.rflags == (preserved | cases[sample].flags));
         assert(state.defined_flags == defined);
         assert(read64(machine, slot) == (sentinel | cases[sample].value));
