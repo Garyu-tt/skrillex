@@ -861,6 +861,31 @@ static void check_system_sarw_memory(UsirProgram *program) {
         usir_program_free(&bounded);
     }
 
+    /* Exercise the earlier allocation boundaries too: failure while
+     * emitting the displacement or effective-address add must not leave a
+     * partial LOAD or any dependent SARW16 operation in the borrowed program. */
+    for (size_t capacity = 1; capacity < 3; ++capacity) {
+        UsirProgram partial;
+        UsirInstruction partial_code[2];
+        UsirType partial_types[2];
+        assert(usir_program_init_borrowed(&partial, partial_code, capacity,
+                                          partial_types, capacity) == USIR_STATUS_OK);
+        SkrX64LiftResult partial_result;
+        assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
+                                         &partial, &partial_result) == USIR_STATUS_OUT_OF_MEMORY);
+        assert(partial.status == USIR_STATUS_OUT_OF_MEMORY);
+        assert(partial_result.status == USIR_STATUS_OUT_OF_MEMORY &&
+               !partial_result.bytes_consumed && !partial_result.instruction_count);
+        assert(partial.instruction_count == capacity);
+        for (size_t i = 0; i < partial.instruction_count; ++i) {
+            const UsirOpcode opcode = (UsirOpcode)partial.instructions[i].opcode;
+            assert(opcode != USIR_OP_LOAD && opcode != USIR_OP_ASHR &&
+                   opcode != USIR_OP_EXTRACT_BIT && opcode != USIR_OP_STORE &&
+                   opcode != USIR_OP_SET_FLAG && opcode != USIR_OP_UNDEFINE_FLAG);
+        }
+        usir_program_free(&partial);
+    }
+
     for (size_t length = 1; length < sizeof code; ++length) {
         assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
