@@ -1,0 +1,38 @@
+name: USIR borrowed storage regression
+
+on:
+  push:
+    branches:
+      - test/usir-borrowed-init-ndebug-safe-r01
+    paths:
+      - '.github/workflows/usir-borrowed-init-regression.yml'
+      - 'Makefile'
+      - 'include/skrillex/usir.h'
+      - 'source/usir.c'
+      - 'tests/usir_regression.c'
+  pull_request:
+    paths:
+      - '.github/workflows/usir-borrowed-init-regression.yml'
+      - 'Makefile'
+      - 'include/skrillex/usir.h'
+      - 'source/usir.c'
+      - 'tests/usir_regression.c'
+
+permissions:
+  contents: read
+
+jobs:
+  borrowed-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build USIR regression with undefined-behavior sanitizer
+        run: |
+          make -s build/usir \
+            CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
+            LDFLAGS='-fsanitize=undefined'
+      - name: Run USIR regression
+        run: ./build/usir
