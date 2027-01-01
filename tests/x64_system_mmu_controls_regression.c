@@ -3497,8 +3497,10 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == split_before.rip + 6);
     assert(result.memory_address == split && result.memory_width == 2);
-    assert(state.rflags == split_before.rflags);
-    assert(state.defined_flags == split_before.defined_flags);
+    assert((state.rflags & arithmetic_mask) == arithmetic_result);
+    assert((state.rflags & RFLAGS_DF) == (split_before.rflags & RFLAGS_DF));
+    assert(state.defined_flags ==
+           (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
     assert(!memcmp(state.registers, split_before.registers, sizeof state.registers));
     assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
