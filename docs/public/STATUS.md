@@ -105,3 +105,16 @@ This note records the connected GitHub review and workflow state observed for th
 | Scratch capacity regressions, [#2193–#2195](https://github.com/Garyu-tt/skrillex/pulls) | Open, Draft | Tests do not imply a change to the default-branch API contract |
 
 For #2197 head `0d229e1622a0c564f3788b1cda3761d9b18e0c64`, the observed pull-request workflows include Universal **success**, Factory Evidence Intake **success**, and Linux direct ELF4 runtime **failure**. The ELF4 failure remains unresolved and must not be attributed to the USIR patch without log-level evidence. No Sourcery action or repeat review was requested for this snapshot.
+
+
+### ELF4 failure detail for #2197
+
+The failed `freestanding-profile14` job in [Linux direct ELF4 runtime run 121](https://github.com/Garyu-tt/skrillex/actions/runs/53194796702) reached the runtime build and image-inspection step. The three generated 2 MiB images were produced, but their SHA-256 values did not match the workflow's pinned identities:
+
+| Variant | Pinned SHA-256 | Observed SHA-256 |
+| --- | --- | --- |
+| Standard | `70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f` | `88811c2616b6a7adb21962a9ed10a94e5aa4a14b7aed4b4113f63cdf6ac6406d` |
+| Progress | `f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6` | `138d77fc6c6b42866bb9282e97cd6b9a742685cfb4159bfab42282c641348627` |
+| Cache-MMU | `fc396a9f7adae01b340dcc32c765ae4bb3ac599532fc4bd2a507ca361226a90e` | `4e974f5d52700dc3cc6b59f8edfda2cccb8f2590ee1b1175cf17c953abf271ee` |
+
+This is a pinned-artifact identity mismatch, not a compiler diagnostic. The log does not establish whether the new USIR source is the sole cause. Do not replace the pinned hashes merely to make CI green: first establish the intended runtime inputs, compare the produced ELF/map and linker layout with the accepted baseline, and obtain a reproducible artifact review.
