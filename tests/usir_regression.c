@@ -273,6 +273,56 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void borrowed_storage_init_fixture(void) {
+    UsirProgram program;
+    UsirProgram untouched;
+    UsirInstruction instruction = {0};
+    UsirType value_type = usir_type_integer(32);
+
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
+    assert(usir_program_init_borrowed(NULL, &instruction, 1, &value_type, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(usir_program_init_borrowed(&program, NULL, 1, &value_type, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+    assert(usir_program_init_borrowed(&program, &instruction, 1, NULL, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    const size_t instruction_overflow = SIZE_MAX / sizeof instruction + 1;
+    const size_t value_overflow = SIZE_MAX / sizeof value_type + 1;
+    assert(usir_program_init_borrowed(&program, &instruction,
+                                      instruction_overflow, &value_type, 1) ==
+           USIR_STATUS_OUT_OF_MEMORY);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+    assert(usir_program_init_borrowed(&program, &instruction, 1, &value_type,
+                                      value_overflow) ==
+           USIR_STATUS_OUT_OF_MEMORY);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    UsirInstruction instructions[2] = {{0}};
+    UsirType types[2] = {{0}};
+    assert(usir_program_init_borrowed(&program, instructions, 2, types, 2) ==
+           USIR_STATUS_OK);
+    assert(program.caller_storage && program.instructions == instructions &&
+           program.instruction_capacity == 2 && program.value_types == types &&
+           program.value_capacity == 2);
+    UsirValue value = usir_emit_value(&program, USIR_OP_CONSTANT,
+                                      usir_type_integer(32), NULL, 0, 7, 0);
+    assert(value == 1);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) ==
+           USIR_STATUS_OK);
+    assert(program.instruction_count == 2 && program.value_count == 1);
+    usir_program_free(&program);
+
+    assert(usir_program_init_borrowed(&program, NULL, 0, NULL, 0) ==
+           USIR_STATUS_OK);
+    assert(program.caller_storage && !program.instructions &&
+           !program.value_types);
+    usir_program_free(&program);
+}
+
 static void validation_boundary_fixture(void) {
     char error[192];
     UsirProgram malformed;
@@ -841,6 +891,7 @@ int main(void) {
     prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
+    borrowed_storage_init_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
