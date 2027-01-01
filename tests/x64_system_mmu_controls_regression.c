@@ -3526,7 +3526,29 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
     assert(first_byte == 0x01 && second_byte == 0x80);
 
-    /* Mapping the missing page permits one complete retry. */
+    /* A not-present first leaf must not publish Accessed on the second leaf. */
+    assert(skr_machine_write_le(machine, DATA_PA + PAGE_SIZE - 1, 1, 0x01) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(machine, USER_DATA_PA, 1, 0x80) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), 0);
+    write64(machine, leaf_address(USER_DATA_VA), second_writable);
+    state = before;
+    state.registers[12] = split - 0x1c;
+    const SkrX64SystemState first_missing_before = state;
+    assert(verify_page_fault(&fixture, &state, split,
+                             SKR_X64_MMU_PF_WRITE, mode) == 2);
+    assert(state.rip == first_missing_before.rip);
+    assert(state.rflags == first_missing_before.rflags &&
+           state.defined_flags == first_missing_before.defined_flags);
+    assert(!memcmp(state.registers, first_missing_before.registers,
+                   sizeof first_missing_before.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == 0);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == second_writable);
+    assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
+    assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
+    assert(first_byte == 0x01 && second_byte == 0x80);
+
+    /* Restore both leaves before retrying the operation after the first-leaf fault. */
+    write64(machine, leaf_address(DATA_VA), first_leaf);
     write64(machine, leaf_address(USER_DATA_VA), second_writable);
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == rip + 6);
