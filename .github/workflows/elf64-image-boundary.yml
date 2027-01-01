@@ -1,0 +1,30 @@
+name: ELF64 image input-boundary regression
+on:
+  push:
+    branches: ['test/x64-elf64-*']
+    paths:
+      - 'source/elf64_image.c'
+      - 'include/skrillex/elf64_image.h'
+      - 'tests/elf64_image_regression.c'
+      - 'Makefile'
+      - '.github/workflows/elf64-image-boundary.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'source/elf64_image.c'
+      - 'include/skrillex/elf64_image.h'
+      - 'tests/elf64_image_regression.c'
+      - 'Makefile'
+      - '.github/workflows/elf64-image-boundary.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  elf64-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ELF64 image regression
+        run: make build/elf64-image
+      - name: Run ELF64 image regression
+        run: ./build/elf64-image
