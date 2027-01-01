@@ -304,6 +304,8 @@ static void borrowed_storage_overlap_fixture(void) {
         UsirInstruction instructions[1];
         UsirType value_types[1];
     } adjacent;
+    assert((uintptr_t)adjacent.value_types ==
+           (uintptr_t)adjacent.instructions + sizeof adjacent.instructions);
     assert(usir_program_init_borrowed(&program, adjacent.instructions, 1,
                                       adjacent.value_types, 1) ==
            USIR_STATUS_OK);
