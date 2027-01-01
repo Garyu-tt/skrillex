@@ -314,7 +314,24 @@ static void borrowed_storage_init_fixture(void) {
     assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) ==
            USIR_STATUS_OK);
     assert(program.instruction_count == 2 && program.value_count == 1);
+    UsirInstruction *borrowed_instructions = program.instructions;
+    UsirType *borrowed_types = program.value_types;
+    usir_program_reset(&program);
+    assert(program.instructions == borrowed_instructions &&
+           program.value_types == borrowed_types &&
+           program.instruction_capacity == 2 && program.value_capacity == 2);
+    assert(program.instruction_count == 0 && program.value_count == 0 &&
+           program.status == USIR_STATUS_OK);
+    value = usir_emit_value(&program, USIR_OP_CONSTANT,
+                            usir_type_integer(32), NULL, 0, 9, 0);
+    assert(value == 1);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) ==
+           USIR_STATUS_OK);
     usir_program_free(&program);
+    assert(instructions[0].opcode == USIR_OP_CONSTANT &&
+           instructions[1].opcode == USIR_OP_RETURN);
+    assert(types[0].kind == USIR_TYPE_INTEGER && types[0].bits == 32);
+
 
     assert(usir_program_init_borrowed(&program, NULL, 0, NULL, 0) ==
            USIR_STATUS_OK);
