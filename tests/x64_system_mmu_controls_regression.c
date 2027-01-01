@@ -3341,7 +3341,7 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
 
 
     /* Differential architectural flag vectors captured from native x86-64 SARW. */
-    const flag_vectors[] = {
+    const struct { uint16_t input; uint16_t output; uint64_t flags; } flag_vectors[] = {
         {0x0000, 0x0000, 0x044},
         {0x0001, 0x0000, 0x045},
         {0x8001, 0xc000, 0x085},
