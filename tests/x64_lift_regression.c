@@ -831,6 +831,36 @@ static void check_system_sarw_memory(UsirProgram *program) {
     assert(!fault.exited);
     assert(!memcmp(short_ram, (const uint8_t[]){0xa5, 0x01, 0x80, 0x5a}, sizeof short_ram));
 
+    /* Exhaust the borrowed USIR buffers exactly after effective-address
+     * construction, so the checked LOAD cannot be emitted. No SARW16
+     * dependent arithmetic, flag or STORE operation may follow that failure. */
+    {
+        UsirProgram bounded;
+        UsirInstruction bounded_code[3];
+        UsirType bounded_types[3];
+        assert(usir_program_init_borrowed(&bounded, bounded_code, 3,
+                                          bounded_types, 3) == USIR_STATUS_OK);
+        SkrX64LiftResult exhausted;
+        assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
+                                         &bounded, &exhausted) == USIR_STATUS_OUT_OF_MEMORY);
+        assert(bounded.status == USIR_STATUS_OUT_OF_MEMORY);
+        assert(exhausted.status == USIR_STATUS_OUT_OF_MEMORY &&
+               !exhausted.bytes_consumed && !exhausted.instruction_count);
+        assert(bounded.instruction_count == 3);
+        int saw_register = 0, saw_displacement = 0, saw_address_add = 0;
+        for (size_t i = 0; i < bounded.instruction_count; ++i) {
+            const UsirOpcode opcode = (UsirOpcode)bounded.instructions[i].opcode;
+            saw_register |= opcode == USIR_OP_GET_REGISTER;
+            saw_displacement |= opcode == USIR_OP_CONSTANT;
+            saw_address_add |= opcode == USIR_OP_IADD;
+            assert(opcode != USIR_OP_LOAD && opcode != USIR_OP_ASHR &&
+                   opcode != USIR_OP_EXTRACT_BIT && opcode != USIR_OP_STORE &&
+                   opcode != USIR_OP_SET_FLAG && opcode != USIR_OP_UNDEFINE_FLAG);
+        }
+        assert(saw_register && saw_displacement && saw_address_add);
+        usir_program_free(&bounded);
+    }
+
     for (size_t length = 1; length < sizeof code; ++length) {
         assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
