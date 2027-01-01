@@ -872,6 +872,26 @@ static void check_system_sarw_memory(UsirProgram *program) {
         usir_program_free(&partial);
     }
 
+    /* Instruction storage and SSA-value storage are independent borrowed
+     * capacities. Keep instruction space available while exhausting only the
+     * value-type table, and require the same whole-lift rollback contract. */
+    for (size_t value_capacity = 1; value_capacity < 3; ++value_capacity) {
+        UsirProgram values_bounded;
+        UsirInstruction values_code[8];
+        UsirType values_types[2];
+        assert(usir_program_init_borrowed(&values_bounded, values_code, 8,
+                                          values_types, value_capacity) == USIR_STATUS_OK);
+        SkrX64LiftResult values_result;
+        assert(skr_x64_lift_system_block(code, sizeof code, pc, 1,
+                                         &values_bounded, &values_result) == USIR_STATUS_OUT_OF_MEMORY);
+        assert(values_result.status == USIR_STATUS_OUT_OF_MEMORY &&
+               !values_result.bytes_consumed && !values_result.instruction_count &&
+               !values_result.memory_access.width);
+        assert(values_bounded.status == USIR_STATUS_OK &&
+               !values_bounded.instruction_count && !values_bounded.value_count);
+        usir_program_free(&values_bounded);
+    }
+
     for (size_t length = 1; length < sizeof code; ++length) {
         assert(skr_x64_lift_system_block(code, length, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
