@@ -6,7 +6,7 @@ on:
   pull_request:
     # Include stacked Linux work branches so the Universal gate runs when
     # a focused PR targets another fix/test branch instead of main.
-    branches: [main, 'fix/linux-*', 'test/linux-*']
+    branches: [main, 'fix/linux-*', 'test/linux-*', 'fix/x64-*', 'test/x64-*']
   workflow_dispatch:
 permissions:
   contents: read
