@@ -760,9 +760,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
             goto complete;
         }
-        const int word_shr = system_mode && decoded.width == 16 &&
-                             opcode == 0xc1 && (modrm >> 6) == 3u && operation == 0xe8u;
-        if ((operand16 && !word_shr) || (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
+        const int word_register = system_mode && decoded.width == 16 &&
+                                  (modrm >> 6) == 3u;
+        const int word_shr = word_register && opcode == 0xc1 && operation == 0xe8u;
+        const int word_sar = word_register && opcode == 0xd1 && operation == 0xf8u;
+        if ((operand16 && !word_shr && !word_sar) ||
+            (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
             return DECODE_UNSUPPORTED;
         decoded.kind = X64_SHIFT;
         decoded.operation = operation == 0xe0u ? USIR_OP_SHL
@@ -1666,12 +1669,27 @@ static int lift_shift_right_narrow(UsirProgram *program, const DecodedInstructio
     const unsigned lane = instruction->destination_shift;
     const unsigned dest = instruction->destination;
     const unsigned width = instruction->width;
-    const uint64_t lane_mask = ((UINT64_C(1) << width) - 1u) << lane;
+    const uint64_t width_mask = (UINT64_C(1) << width) - 1u;
+    const uint64_t lane_mask = width_mask << lane;
     const UsirValue old = read_register(program, 64, dest);
     const UsirValue source = binary(program, USIR_OP_IAND, 64, old, constant(program, 64, lane_mask));
-    const UsirValue shifted = binary(program, USIR_OP_LSHR, 64, source, constant(program, 64, lane + count));
-    /* A nonzero logical right shift leaves the sign bit of the lane clear. */
-    if (!shifted || !set_common_flags(program, 64, shifted, 0) ||
+    UsirValue shifted_source;
+    if (instruction->operation == USIR_OP_ASHR) {
+        /* Sign-extend the selected lane before shifting; clamp the data count
+         * to the operand width while retaining the architectural CF rule below. */
+        const unsigned effective_count = count < width ? count : width - 1;
+        const unsigned sign_shift = 64 - (lane + width);
+        const UsirValue aligned = binary(program, USIR_OP_SHL, 64, source,
+                                         constant(program, 64, sign_shift));
+        shifted_source = binary(program, USIR_OP_ASHR, 64, aligned,
+                                constant(program, 64, sign_shift + effective_count));
+    } else {
+        shifted_source = binary(program, USIR_OP_LSHR, 64, source,
+                                constant(program, 64, lane + count));
+    }
+    const UsirValue shifted_lane = binary(program, USIR_OP_IAND, 64, shifted_source,
+                                          constant(program, 64, width_mask));
+    if (!shifted_source || !shifted_lane || !set_common_flags(program, 64, shifted_source, 0) ||
         usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
         return 0;
     const UsirType i1 = usir_type_integer(1);
@@ -1682,13 +1700,16 @@ static int lift_shift_right_narrow(UsirProgram *program, const DecodedInstructio
         return 0;
     }
     if (count == 1) {
-        const UsirValue overflow = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, lane + width - 1, 0);
+        const UsirValue overflow = instruction->operation == USIR_OP_ASHR
+            ? constant(program, 1, 0)
+            : usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, lane + width - 1, 0);
         if (!set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
     } else if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_OVERFLOW) != USIR_STATUS_OK) {
         return 0;
     }
     const UsirValue neighbors = binary(program, USIR_OP_IAND, 64, old, constant(program, 64, ~lane_mask));
-    const UsirValue value = lane ? binary(program, USIR_OP_SHL, 64, shifted, constant(program, 64, lane)) : shifted;
+    const UsirValue value = lane ? binary(program, USIR_OP_SHL, 64, shifted_lane, constant(program, 64, lane))
+                                 : shifted_lane;
     return set_register(program, dest, binary(program, USIR_OP_IOR, 64, neighbors, value));
 }
 
