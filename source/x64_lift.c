@@ -765,9 +765,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                              opcode == 0xc1 && (modrm >> 6) == 3u && operation == 0xe8u;
         const int word_memory_sar = system_mode && decoded.width == 16 &&
                                     opcode == 0xd1 && (modrm >> 6) != 3u &&
-                                    operation == 0xf8u && segment == SKR_X64_ADDRESS_FLAT;
+                                    (modrm & 0x38u) == 0x38u &&
+                                    segment == SKR_X64_ADDRESS_FLAT;
         if ((operand16 && !word_shr && !word_memory_sar) ||
-            (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
+            (!word_memory_sar && operation != 0xe0u &&
+             operation != 0xe8u && operation != 0xf8u))
             return DECODE_UNSUPPORTED;
         if (word_memory_sar) {
             if (!decode_memory_address(code, size, &position, modrm, rex,
