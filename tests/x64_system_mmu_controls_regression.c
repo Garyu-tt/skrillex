@@ -3488,8 +3488,11 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(skr_machine_read_le(machine, DATA_PA + PAGE_SIZE - 1, 1, &first_byte) == SKR_MACHINE_OK);
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
     assert(first_byte == 0x01 && second_byte == 0x80);
-    assert(read64(machine, leaf_address(DATA_VA)) == first_leaf);
-    assert(read64(machine, leaf_address(USER_DATA_VA)) == second_read_only);
+    /* Both present translations were reached before the second-page write-protection fault.
+       Accessed is architectural page-walk state; Dirty and operand bytes remain unchanged. */
+    assert(read64(machine, leaf_address(DATA_VA)) == (first_leaf | PTE_ACCESSED));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+           (second_read_only | PTE_ACCESSED));
 
     write64(machine, leaf_address(USER_DATA_VA), second_writable);
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
