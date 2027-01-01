@@ -51,6 +51,7 @@ enum {
     AND_DWORD_RIP = 0x1d0,
     ADD_WORD_MEMORY = 0x1d8,
     ADD_WORD_MEMORY_LENGTH = 4,
+    SAR_WORD_MEMORY = 0x220,
     ADC_SEED_CMP = 0x1e0,
     ADC_ESI = ADC_SEED_CMP + 3,
     ADC_EXTENDED = 0x1e8,
@@ -149,6 +150,7 @@ static const uint8_t control_code[] = {
     [LOCK_DEC_QWORD] = 0xf0, 0x48, 0xff, 0x0b, /* lock dec qword [rbx] */
     [AND_DWORD_RIP] = 0x83, 0x25, 0x33, 0x50, 0xc4, 0xff, 0xfe, /* and dword [rip-0x3bafcd],-2 */
     [ADD_WORD_MEMORY] = 0x66, 0x01, 0x58, 0x10, /* add word [rax+0x10],bx */
+    [SAR_WORD_MEMORY] = 0x66, 0xd1, 0x3b,      /* sar word [rbx],1 */
     [ADC_SEED_CMP] = 0x83, 0xf8, 0x01, /* cmp eax,1 */
     [ADC_ESI] = 0x83, 0xd6, 0x00,      /* adc esi,0 */
     [ADC_EXTENDED] = 0x41, 0x83, 0xd0, 0x80, /* adc r8d,-128 */
@@ -1755,6 +1757,48 @@ static void verify_split_word_sbb(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 }
 
+static void verify_word_memory_sar(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + SAR_WORD_MEMORY;
+    const uint64_t address = DATA_VA + DATA_OFFSET;
+    const uint64_t slot = DATA_PA + DATA_OFFSET;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
+                               SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS &
+                             ~(UINT64_C(1) << USIR_FLAG_AUXILIARY);
+    const uint64_t sentinel = UINT64_C(0xcfd137a9c0000000);
+    const struct { uint16_t prior, value; uint64_t flags; } cases[] = {
+        {0x8001, 0xc000, 0x085}, /* sign extends; CF=1, PF=1, SF=1, OF=0 */
+        {0x0001, 0x0000, 0x045}, /* zero result; CF=1, PF=1, ZF=1 */
+        {0x7fff, 0x3fff, 0x005}, /* positive result; CF=1, PF=1 */
+        {0xffff, 0xffff, 0x085}, /* negative one remains negative one */
+        {0x0000, 0x0000, 0x044}  /* zero input; CF=0, PF=1, ZF=1 */
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        write64(machine, leaf_address(DATA_VA), leaf);
+        write64(machine, slot, sentinel | cases[sample].prior);
+        SkrX64SystemState state = initial_state(0, rip);
+        state.registers[3] = address;
+        state.rflags = ALU_INITIAL_RFLAGS;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + 3);
+        assert(result.memory_address == address && result.memory_width == 2);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == (preserved | cases[sample].flags));
+        assert(state.defined_flags == defined);
+        assert(read64(machine, slot) == (sentinel | cases[sample].value));
+        assert(read64(machine, leaf_address(DATA_VA)) ==
+               (leaf | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+}
+
 static void verify_rip_relative_immediate_add_sub(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3341,6 +3385,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_bit_set(mode);
     verify_memory_setcc(mode);
     verify_split_word_sbb(mode);
+    verify_word_memory_sar(mode);
     verify_rip_relative_immediate_add_sub(mode);
     verify_rip_relative_memory_and_immediate_dword(mode);
     verify_split_memory_and_immediate_dword(mode);
@@ -3395,6 +3440,7 @@ int main(void) {
     puts("AMD64 immediate qword RAM BTS, modulo bit offset and precise split writes: PASS");
     puts("AMD64 checked RAM SETcc predicates, write-only backing and precise faults: PASS");
     puts("AMD64 split-page word SBB and precise write rejection: PASS");
+    puts("AMD64 System SARW16 memory D1 /7, arithmetic flags and exact RAM writes: PASS");
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");
     puts("AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS");
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
