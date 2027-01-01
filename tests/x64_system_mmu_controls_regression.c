@@ -3339,6 +3339,36 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(!memcmp(state.registers, before.registers, sizeof state.registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
+
+    /* Differential architectural flag vectors captured from native x86-64 SARW. */
+    const struct { uint16_t input; uint16_t output; uint64_t flags; } flag_vectors[] = {
+        {0x0000, 0x0000, 0x044},
+        {0x0001, 0x0000, 0x045},
+        {0x8001, 0xc000, 0x085},
+        {0x8000, 0xc000, 0x084},
+        {0xffff, 0xffff, 0x085},
+        {0x7fff, 0x3fff, 0x005},
+        {0x0002, 0x0001, 0x000}
+    };
+    for (size_t sample = 0; sample < sizeof flag_vectors / sizeof flag_vectors[0]; ++sample) {
+        write64(machine, DATA_PA + DATA_OFFSET, sentinel | flag_vectors[sample].input);
+        write64(machine, leaf_address(DATA_VA), writable);
+        state = before;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + 6);
+        assert(read64(machine, DATA_PA + DATA_OFFSET) ==
+               (sentinel | flag_vectors[sample].output));
+        assert((state.rflags & arithmetic_mask) == flag_vectors[sample].flags);
+        assert((state.rflags & RFLAGS_DF) == (before.rflags & RFLAGS_DF));
+        assert(state.defined_flags ==
+               (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read64(machine, leaf_address(DATA_VA)) ==
+               (writable | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
     /* The RAM-only contract rejects an MMIO mapping without calling the device. */
     const uint64_t device = UINT64_C(0x860000000);
     unsigned calls = 0;
