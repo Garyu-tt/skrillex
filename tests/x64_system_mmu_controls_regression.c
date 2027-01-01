@@ -1795,6 +1795,11 @@ static void verify_word_memory_sar(SkrX64RunMode mode) {
         assert(result.instructions == 1 && state.rip == rip + 3);
         assert(result.memory_address == address && result.memory_width == 2);
         assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        if (state.rflags != (preserved | cases[sample].flags))
+            fprintf(stderr, "SARW16 flags sample=%zu actual=%llx expected=%llx defined=%llx\\n",
+                    sample, (unsigned long long)state.rflags,
+                    (unsigned long long)(preserved | cases[sample].flags),
+                    (unsigned long long)state.defined_flags);
         assert(state.rflags == (preserved | cases[sample].flags));
         assert(state.defined_flags == defined);
         assert(read64(machine, slot) == (sentinel | cases[sample].value));
