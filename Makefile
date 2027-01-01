@@ -99,10 +99,9 @@ $(BUILD_DIR)/usir: tests/usir_regression.c $(CORE) source/main.c $(HEADERS) | $(
 
 $(BUILD_DIR)/usir-no-heap: tests/usir_no_heap_regression.c source/usir.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_USIR_NO_HEAP=1 -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
-	@set -e; symbols="$($(NM) -u "$@" | awk '{print $NF}')"; \
-		if printf '%s\n' "$symbols" | grep -Eq '^(malloc|calloc|realloc|free)$'; then \
-			echo 'USIR no-heap test retained an allocator symbol' >&2; exit 1; \
-		fi
+	@if $(NM) -u "$@" | grep -Eq '[[:space:]](malloc|calloc|realloc|free)$$'; then \
+		echo 'USIR no-heap test retained an allocator symbol' >&2; exit 1; \
+	fi
 
 $(BUILD_DIR)/usir-opt: tests/usir_opt_regression.c source/usir.c $(OPTIMIZER) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
