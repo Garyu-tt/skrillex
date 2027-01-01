@@ -3547,7 +3547,8 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(skr_machine_read_le(machine, USER_DATA_PA, 1, &second_byte) == SKR_MACHINE_OK);
     assert(first_byte == 0x01 && second_byte == 0x80);
 
-    /* Mapping the missing page permits one complete retry. */
+    /* Restore both leaves before retrying the operation after the first-leaf fault. */
+    write64(machine, leaf_address(DATA_VA), first_leaf);
     write64(machine, leaf_address(USER_DATA_VA), second_writable);
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == rip + 6);
