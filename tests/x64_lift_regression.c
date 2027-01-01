@@ -864,6 +864,10 @@ static void check_system_sarw_memory(UsirProgram *program) {
     /* Exercise the earlier allocation boundaries too: failure while
      * emitting the displacement or effective-address add must not leave a
      * partial LOAD or any dependent SARW16 operation in the borrowed program. */
+    static const UsirOpcode expected_prefixes[2][2] = {
+        {USIR_OP_GET_REGISTER, USIR_OP_INVALID},
+        {USIR_OP_GET_REGISTER, USIR_OP_CONSTANT}
+    };
     for (size_t capacity = 1; capacity < 3; ++capacity) {
         UsirProgram partial;
         UsirInstruction partial_code[2];
@@ -875,10 +879,12 @@ static void check_system_sarw_memory(UsirProgram *program) {
                                          &partial, &partial_result) == USIR_STATUS_OUT_OF_MEMORY);
         assert(partial.status == USIR_STATUS_OUT_OF_MEMORY);
         assert(partial_result.status == USIR_STATUS_OUT_OF_MEMORY &&
-               !partial_result.bytes_consumed && !partial_result.instruction_count);
+               !partial_result.bytes_consumed && !partial_result.instruction_count &&
+               !partial_result.memory_access.width);
         assert(partial.instruction_count == capacity);
         for (size_t i = 0; i < partial.instruction_count; ++i) {
             const UsirOpcode opcode = (UsirOpcode)partial.instructions[i].opcode;
+            assert(opcode == expected_prefixes[capacity - 1][i]);
             assert(opcode != USIR_OP_LOAD && opcode != USIR_OP_ASHR &&
                    opcode != USIR_OP_EXTRACT_BIT && opcode != USIR_OP_STORE &&
                    opcode != USIR_OP_SET_FLAG && opcode != USIR_OP_UNDEFINE_FLAG);
