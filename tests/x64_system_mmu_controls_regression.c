@@ -3393,6 +3393,32 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
            (writable | PTE_ACCESSED | PTE_DIRTY));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
+    /* Exercise the signed disp8 upper boundary (+127) and effective-address formation. */
+    const size_t maximum_disp_offset = SARW_MEMORY + 0x60;
+    const uint64_t maximum_disp_rip = CODE_VA + maximum_disp_offset;
+    const uint8_t maximum_disp_instruction[] = {
+        0x66, 0x41, 0xd1, 0x7c, 0x24, 0x7f
+    }; /* sar word ptr [r12+0x7f], 1 */
+    memcpy(fixture.control + maximum_disp_offset, maximum_disp_instruction,
+           sizeof maximum_disp_instruction);
+    write64(machine, leaf_address(DATA_VA), writable);
+    write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT16_C(0x8001));
+    SkrX64SystemState maximum_disp_state = before;
+    maximum_disp_state.rip = maximum_disp_rip;
+    maximum_disp_state.registers[12] = address - 0x7f;
+    const SkrX64SystemState maximum_disp_before = maximum_disp_state;
+    assert(run(&fixture, &prepared, &maximum_disp_state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && maximum_disp_state.rip == maximum_disp_rip + 6);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT16_C(0xc000)));
+    assert((maximum_disp_state.rflags & arithmetic_mask) == arithmetic_result);
+    assert(!memcmp(maximum_disp_state.registers, maximum_disp_before.registers,
+                   sizeof maximum_disp_state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (writable | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
     /* Differential architectural flag vectors captured from native x86-64 SARW. */
     const struct { uint16_t input; uint16_t output; uint64_t flags; } flag_vectors[] = {
         {0x0000, 0x0000, 0x044},
