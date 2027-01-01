@@ -1785,8 +1785,13 @@ static void verify_word_memory_sar(SkrX64RunMode mode) {
         state.rflags = ALU_INITIAL_RFLAGS;
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
-               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        const SkrX64RunStatus run_status = run(&fixture, &prepared, &state, 1, mode, &result);
+        if (run_status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+            fprintf(stderr, "SARW16 status=%d instructions=%zu rip=%llx memory=%llx width=%u native=%zu\\n",
+                    (int)run_status, result.instructions, (unsigned long long)state.rip,
+                    (unsigned long long)result.memory_address, result.memory_width,
+                    result.native_blocks);
+        assert(run_status == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == rip + 3);
         assert(result.memory_address == address && result.memory_width == 2);
         assert(!memcmp(state.registers, before.registers, sizeof state.registers));
