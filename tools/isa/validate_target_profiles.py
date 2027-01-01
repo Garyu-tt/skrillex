@@ -2,6 +2,7 @@
 """Validate conservative, machine-readable source/target ISA profiles."""
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 MAX_PROFILE_BYTES = 1_048_576
@@ -109,10 +110,12 @@ def load(path: Path):
     if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
         raise ValueError(f"{path}: invalid hardware probe status")
     if (not isinstance(device, str) or not device.strip() or device != device.strip() or
-            any(ord(char) < 32 or ord(char) == 127 for char in device)):
+            any(unicodedata.category(char) == "Cc" for char in device)):
         raise ValueError(f"{path}: hardware probe device must be a canonical non-empty string")
-    if not isinstance(evidence, list) or any(not isinstance(item, str) or not item.strip() for item in evidence):
-        raise ValueError(f"{path}: hardware probe evidence must be a list of non-empty strings")
+    if (not isinstance(evidence, list) or
+            any(not isinstance(item, str) or not item.strip() or item != item.strip() or
+                any(unicodedata.category(char) == "Cc" for char in item) for item in evidence)):
+        raise ValueError(f"{path}: hardware probe evidence must contain canonical non-empty strings")
     policy = value["policy"]
     if not isinstance(policy, dict):
         raise ValueError(f"{path}: policy must be an object")
