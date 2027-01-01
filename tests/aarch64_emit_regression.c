@@ -730,6 +730,46 @@ static void stateful_shift_fixture(UsirOpcode opcode) {
     }
 }
 
+static void stateful_i16_sar_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    const UsirType i16 = usir_type_integer(16);
+    UsirValue address = constant(&program, usir_type_integer(32), UINT32_C(0x1000));
+    UsirValue input = constant(&program, i16, UINT16_C(0x8001));
+    UsirValue count = constant(&program, i16, 1);
+    UsirValue shifted = binary(&program, USIR_OP_ASHR, i16, input, count);
+    assert(address && input && count && shifted);
+    const UsirValue store[] = {address, shifted};
+    assert(usir_emit_effect(&program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK);
+    dispatch_to(&program, UINT32_C(0x2000));
+
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+    const uint32_t sxth = UINT32_C(0x13003d29); /* sxth w9,w9 */
+    const uint32_t asrv = UINT32_C(0x1aca2929); /* asrv w9,w9,w10 */
+    expect_word_sequence(code, code_size, &sxth, 1);
+    expect_word_sequence(code, code_size, &asrv, 1);
+
+    uint8_t reference_bytes[8], generated_bytes[8];
+    memset(reference_bytes, 0xa5, sizeof reference_bytes);
+    memcpy(generated_bytes, reference_bytes, sizeof generated_bytes);
+    UsirMachine reference = {.memory = reference_bytes, .memory_size = sizeof reference_bytes,
+                             .memory_base = UINT64_C(0x1000)};
+    assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+    assert(reference.exited && reference.next_pc == UINT32_C(0x2000));
+    assert(reference_bytes[0] == 0x00 && reference_bytes[1] == 0xc0);
+    for (size_t i = 2; i < sizeof reference_bytes; ++i) assert(reference_bytes[i] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+    UsirMachine generated = {.memory = generated_bytes, .memory_size = sizeof generated_bytes,
+                             .memory_base = UINT64_C(0x1000)};
+    assert(execute_generated_machine(code, code_size, &generated) == USIR_STATUS_OK);
+    assert(generated.exited && generated.next_pc == UINT32_C(0x2000));
+    assert(!memcmp(generated_bytes, reference_bytes, sizeof generated_bytes));
+#endif
+    free(code);
+    usir_program_free(&program);
+}
+
 static void stateful_narrow_alu_fixture(UsirOpcode operation) {
     enum {
         CF = 1u << USIR_FLAG_CARRY, PF = 1u << USIR_FLAG_PARITY, AF = 1u << USIR_FLAG_AUXILIARY,
@@ -1650,6 +1690,7 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
+    stateful_i16_sar_fixture();
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();
