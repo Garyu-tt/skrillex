@@ -273,6 +273,32 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void borrowed_storage_overlap_fixture(void) {
+    UsirProgram program;
+    UsirProgram untouched;
+    union {
+        UsirInstruction instructions[2];
+        UsirType value_types[sizeof(UsirInstruction) * 2 / sizeof(UsirType)];
+    } storage;
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
+    memset(&storage, 0, sizeof storage);
+
+    /* Both views start at the same suitably aligned address. */
+    assert(usir_program_init_borrowed(&program, storage.instructions, 1,
+                                      storage.value_types, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    UsirInstruction instructions[2] = {{0}};
+    UsirType values[2] = {{0}};
+    assert(usir_program_init_borrowed(&program, instructions, 2,
+                                      values, 2) == USIR_STATUS_OK);
+    assert(program.caller_storage && program.instructions == instructions &&
+           program.value_types == values);
+    usir_program_free(&program);
+}
+
 static void validation_boundary_fixture(void) {
     char error[192];
     UsirProgram malformed;
@@ -841,6 +867,7 @@ int main(void) {
     prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
+    borrowed_storage_overlap_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
