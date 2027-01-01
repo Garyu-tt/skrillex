@@ -1766,7 +1766,7 @@ static void verify_word_memory_sar(SkrX64RunMode mode) {
     const uint64_t slot = DATA_PA + DATA_OFFSET;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
-                               SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+                               SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF | UINT64_C(0x10);
     const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS &
                              ~(UINT64_C(1) << USIR_FLAG_AUXILIARY);
     const uint64_t sentinel = UINT64_C(0xcfd137a9c0000000);
