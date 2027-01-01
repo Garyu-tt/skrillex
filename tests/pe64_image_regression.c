@@ -2,6 +2,7 @@
 #include "skrillex/pe64_image.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -902,6 +903,7 @@ static void check_truncation(void) {
     assert(skr_pe64_load(NULL, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
     assert(skr_pe64_load(file, sizeof file, NULL) == SKR_PE64_INVALID_ARGUMENT);
     assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES + 1u, &image) == SKR_PE64_UNSUPPORTED);
+    assert(skr_pe64_load(file, SIZE_MAX, &image) == SKR_PE64_UNSUPPORTED);
     assert(!image.bytes);
 }
 
