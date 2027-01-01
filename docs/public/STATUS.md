@@ -4,7 +4,7 @@
 
 ## English
 
-**Audit snapshot: 18 December 2026.** The default branch, integration branches,
+**Audit snapshot: 1 January 2027.** The default branch, integration branches,
 host tests and physical experiments are distinct scopes. The publication work
 changes documentation and artwork; it does not merge the P0/P1 implementation.
 
@@ -92,3 +92,14 @@ baseline и приём доказательств. Это результаты �
 ревизии, а не приёмка полного CPU-контракта. Детальные границы остаются в
 заметках по интеграции CPU и покрытию x87. На момент аудита опубликованных
 релизов не было; актуальное состояние показывает страница релизов.
+
+
+## Review snapshot — 1 January 2027
+
+This section records one exact-head host acceptance result; it does not move the work into the default branch.
+
+| PR | Scope | Exact head | Evidence observed |
+| --- | --- | --- | --- |
+| [#2196](https://github.com/Garyu-tt/skrillex/pull/2196) | Borrowed USIR storage initialization boundaries | `fb28d04d135da2bf5313e07a40701a4d3f2e9e5b` | Universal and Factory Evidence Intake completed successfully for this head; the PR remains Draft and has no independent human approval recorded here. |
+
+The result covers the checks attached to this revision only. It does not establish physical Switch acceptance, complete borrowed-buffer lifecycle coverage, or a merged default-branch capability. The borrowed-storage change remains review work.
