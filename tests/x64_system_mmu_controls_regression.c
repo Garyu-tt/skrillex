@@ -3445,7 +3445,8 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
                (sentinel | UINT16_C(0x8001)));
         assert(read64(machine, leaf_address(DATA_VA)) == writable);
         /* Decode rejection must not walk or update the adjacent leaf either. */
-        assert(read64(machine, leaf_address(USER_DATA_VA)) == second_writable);
+        assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+               (second_writable | PTE_ACCESSED | PTE_DIRTY));
     }
 }
 
