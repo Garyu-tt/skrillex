@@ -54,7 +54,6 @@ static void set_error(UsirProgram *program, UsirStatus status,
 void usir_program_init(UsirProgram *program) {
     if (!program) return;
     memset(program, 0, sizeof *program);
-    program->owns_buffers = 1;
 }
 
 UsirStatus usir_program_init_borrowed(UsirProgram *program,
@@ -73,7 +72,7 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
     program->value_types = value_types;
     program->value_capacity = value_capacity;
     program->status = USIR_STATUS_OK;
-    program->owns_buffers = 0;
+    program->borrowed_buffers = 1;
     return USIR_STATUS_OK;
 }
 
@@ -87,7 +86,7 @@ void usir_program_reset(UsirProgram *program) {
 
 void usir_program_free(UsirProgram *program) {
     if (!program) return;
-    if (program->owns_buffers) {
+    if (!program->borrowed_buffers) {
         free(program->instructions);
         free(program->value_types);
     }
@@ -96,7 +95,7 @@ void usir_program_free(UsirProgram *program) {
 
 static int reserve_instructions(UsirProgram *program, size_t needed) {
     if (needed <= program->instruction_capacity) return 1;
-    if (!program->owns_buffers) return 0;
+    if (program->borrowed_buffers) return 0;
     size_t capacity = program->instruction_capacity
                           ? program->instruction_capacity
                           : 32;
