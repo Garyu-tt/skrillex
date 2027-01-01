@@ -92,3 +92,16 @@ baseline и приём доказательств. Это результаты �
 ревизии, а не приёмка полного CPU-контракта. Детальные границы остаются в
 заметках по интеграции CPU и покрытию x87. На момент аудита опубликованных
 релизов не было; актуальное состояние показывает страница релизов.
+
+
+## Review snapshot — 2 January 2027
+
+This note records the connected GitHub review and workflow state observed for the borrowed-USIR workstream. It is an audit record, not a new acceptance claim.
+
+| Workstream | Observed state | Acceptance boundary |
+| --- | --- | --- |
+| Borrowed-range overlap, [#2197](https://github.com/Garyu-tt/skrillex/pull/2197) | Open, Draft; Sourcery COMMENTED review exists | That automated review is not independent human approval |
+| Initialization boundaries, [#2196](https://github.com/Garyu-tt/skrillex/pull/2196) | Open, Draft | Exact-head checks and independent review remain separate requirements |
+| Scratch capacity regressions, [#2193–#2195](https://github.com/Garyu-tt/skrillex/pulls) | Open, Draft | Tests do not imply a change to the default-branch API contract |
+
+For #2197 head `0d229e1622a0c564f3788b1cda3761d9b18e0c64`, the observed pull-request workflows include Universal **success**, Factory Evidence Intake **success**, and Linux direct ELF4 runtime **failure**. The ELF4 failure remains unresolved and must not be attributed to the USIR patch without log-level evidence. No Sourcery action or repeat review was requested for this snapshot.
