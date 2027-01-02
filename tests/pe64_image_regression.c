@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -893,6 +894,25 @@ static void check_malformed_images(void) {
     }
 }
 
+static void check_file_budget_boundary(void) {
+    uint8_t fixture[FILE_SIZE];
+    make_fixture(fixture);
+    uint8_t *file = malloc(SKR_PE64_MAX_FILE_BYTES);
+    assert(file);
+    memset(file, 0, SKR_PE64_MAX_FILE_BYTES);
+    memcpy(file, fixture, sizeof fixture);
+
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES, &image) == SKR_PE64_OK);
+    assert(image.size == IMAGE_SIZE && image.entry == image_base + CODE_RVA + 1);
+    skr_pe64_free(&image);
+
+    assert(skr_pe64_load(file, (size_t)SKR_PE64_MAX_FILE_BYTES + 1u, &image) ==
+           SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes && !image.size && !image.entry);
+    free(file);
+}
+
 static void check_truncation(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -921,6 +941,7 @@ int main(void) {
     check_exception_directory();
     check_build_id();
     check_malformed_images();
+    check_file_budget_boundary();
     check_truncation();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");
     return 0;
