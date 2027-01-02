@@ -61,6 +61,7 @@ enum {
     INC_MEMORY_RIP = 0x481,
     DEC_MEMORY_RIP = 0x4af,
     SARW_MEMORY = 0x4b8,
+    SARW_INDEXED_MEMORY = 0x4c0,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
     KERNEL_CS = 8,
@@ -159,7 +160,8 @@ static const uint8_t control_code[] = {
     [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4,    /* cld; cli; hlt */
     [INC_MEMORY_RIP] = 0xff, 0x05, 0x79, 0x3b, 0x0f, 0x00, /* inc dword [rip+0xf3b79] */
     [DEC_MEMORY_RIP] = 0xff, 0x0d, 0x4b, 0x3b, 0x0f, 0x00  /* dec dword [rip+0xf3b4b] */,
-    [SARW_MEMORY] = 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c /* sar word [r12+0x1c],1 */
+    [SARW_MEMORY] = 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c, /* sar word [r12+0x1c],1 */
+    [SARW_INDEXED_MEMORY] = 0x66, 0x43, 0xd1, 0x7c, 0x2c, 0x1c /* sar word [r12+r13+0x1c],1 */
 };
 
 static const uint8_t target_code[] = {0xb8, 0x11, 0x22, 0x33, 0x44, 0xf4};
@@ -3418,6 +3420,21 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
            (first_leaf | PTE_ACCESSED | PTE_DIRTY));
     assert(read64(machine, leaf_address(USER_DATA_VA)) ==
            (second_writable | PTE_ACCESSED | PTE_DIRTY));
+
+    /* REX.X extends the SIB index: R12 + R13 + disp8 must use the same RAM operand. */
+    write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT64_C(0x8001));
+    write64(machine, leaf_address(DATA_VA), writable);
+    state = before;
+    state.rip = CODE_VA + SARW_INDEXED_MEMORY;
+    state.registers[12] = address - 0x1c;
+    state.registers[13] = 0;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + SARW_INDEXED_MEMORY + 6);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0xc000)));
+    assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
 }
 
 static void verify_all(SkrX64RunMode mode) {
