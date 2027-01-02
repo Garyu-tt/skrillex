@@ -105,6 +105,13 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
     if (instruction_capacity > SIZE_MAX / sizeof *instructions ||
         value_capacity > SIZE_MAX / sizeof *value_types)
         return USIR_STATUS_OUT_OF_MEMORY;
+    /* A nonempty borrowed array must satisfy its element alignment before
+     * any typed access is possible. Zero-capacity pointers are never used. */
+    if ((instruction_capacity &&
+         (uintptr_t)instructions % _Alignof(UsirInstruction) != 0) ||
+        (value_capacity &&
+         (uintptr_t)value_types % _Alignof(UsirType) != 0))
+        return USIR_STATUS_INVALID_PROGRAM;
     usir_program_init(program);
     program->instructions = instructions;
     program->instruction_capacity = instruction_capacity;
