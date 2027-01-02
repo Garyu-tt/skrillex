@@ -198,6 +198,35 @@ int main(void) {
     for (unsigned word = 0; word < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++word)
         assert(first[word] == 0);
 
+    SkrX64ProgressSchedule regressing_instructions = {
+        .last_instructions = 100, .last_loop_iterations = 20
+    };
+    assert(!skr_x64_progress_due(
+        &regressing_instructions, 99, 21, 1, 1));
+    assert(regressing_instructions.last_instructions == 100);
+    assert(regressing_instructions.last_loop_iterations == 20);
+
+    SkrX64ProgressSchedule regressing_loops = {
+        .last_instructions = 100, .last_loop_iterations = 20
+    };
+    assert(!skr_x64_progress_due(
+        &regressing_loops, 101, 19, 1, 1));
+    assert(regressing_loops.last_instructions == 100);
+    assert(regressing_loops.last_loop_iterations == 20);
+
+    SkrX64ProgressSchedule maximum_counters = {
+        .last_instructions = (size_t)-2,
+        .last_loop_iterations = (size_t)-2
+    };
+    assert(skr_x64_progress_due(
+        &maximum_counters, (size_t)-1, (size_t)-1, 1, 1));
+    assert(maximum_counters.last_instructions == (size_t)-1);
+    assert(maximum_counters.last_loop_iterations == (size_t)-1);
+    assert(!skr_x64_progress_due(
+        &maximum_counters, 0, 0, 1, 1));
+    assert(maximum_counters.last_instructions == (size_t)-1);
+    assert(maximum_counters.last_loop_iterations == (size_t)-1);
+
     puts("Linux direct progress journal and dual runner cadence: PASS");
     return 0;
 }
