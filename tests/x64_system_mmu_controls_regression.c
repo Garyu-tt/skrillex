@@ -3434,8 +3434,7 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(result.memory_address == address && result.memory_width == 2);
     assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0xc000)));
     assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
-    assert(!memcmp(state.registers, before.registers, sizeof state.registers) ||
-           (state.registers[12] == address - 0x1c && state.registers[13] == 0));
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
 
     /* Keep this support slice deliberately narrow: LOCK, segment overrides,
        address-size override and REX.W are not part of System SARW16 memory. */
