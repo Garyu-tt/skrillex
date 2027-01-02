@@ -3424,7 +3424,7 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     /* REX.X extends the SIB index: R12 + R13 + disp8 must use the same RAM operand. */
     write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT64_C(0x8001));
     write64(machine, leaf_address(DATA_VA), writable);
-    SkrX64State indexed_before = before;
+    SkrX64SystemState indexed_before = before;
     indexed_before.registers[12] = address - UINT64_C(0x20) - 0x1c;
     indexed_before.registers[13] = UINT64_C(0x20);
     state = indexed_before;
