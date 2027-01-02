@@ -273,6 +273,41 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void borrowed_storage_alignment_fixture(void) {
+    UsirProgram program, untouched;
+    UsirInstruction instructions[2] = {{0}};
+    UsirType value_types[2] = {{0}};
+    unsigned char instruction_raw[sizeof instructions + _Alignof(UsirInstruction)];
+    unsigned char value_raw[sizeof value_types + _Alignof(UsirType)];
+    uintptr_t instruction_aligned =
+        ((uintptr_t)instruction_raw + _Alignof(UsirInstruction) - 1) &
+        ~(uintptr_t)(_Alignof(UsirInstruction) - 1);
+    uintptr_t value_aligned =
+        ((uintptr_t)value_raw + _Alignof(UsirType) - 1) &
+        ~(uintptr_t)(_Alignof(UsirType) - 1);
+    UsirInstruction *misaligned_instructions =
+        (UsirInstruction *)(instruction_aligned + 1);
+    UsirType *misaligned_values = (UsirType *)(value_aligned + 1);
+
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
+    assert(usir_program_init_borrowed(&program, misaligned_instructions, 1,
+                                      value_types, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    assert(usir_program_init_borrowed(&program, instructions, 1,
+                                      misaligned_values, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    assert(usir_program_init_borrowed(&program, instructions, 2,
+                                      value_types, 2) == USIR_STATUS_OK);
+    assert(program.caller_storage && program.instructions == instructions &&
+           program.value_types == value_types);
+    usir_program_free(&program);
+}
+
 static void validation_boundary_fixture(void) {
     char error[192];
     UsirProgram malformed;
@@ -841,6 +876,7 @@ int main(void) {
     prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
+    borrowed_storage_alignment_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
