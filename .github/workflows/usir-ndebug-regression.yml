@@ -1,0 +1,22 @@
+name: USIR NDEBUG regression
+on:
+  push:
+    branches:
+      - test/usir-ndebug-assertions-20270102-r01
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  usir-ndebug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build with caller NDEBUG and force test assertions on
+        run: |
+          make -B build/usir CFLAGS="-O2 -DNDEBUG"
+      - name: Run USIR regression
+        run: ./build/usir
