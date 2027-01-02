@@ -95,7 +95,7 @@ $(BUILD_DIR)/legacy: tests/regression.c source/main.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $< $(LDFLAGS) -lm -o "$@"
 
 $(BUILD_DIR)/usir: tests/usir_regression.c $(CORE) source/main.c $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -UNDEBUG $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
 
 $(BUILD_DIR)/usir-opt: tests/usir_opt_regression.c source/usir.c $(OPTIMIZER) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
