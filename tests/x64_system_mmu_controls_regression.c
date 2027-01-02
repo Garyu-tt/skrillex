@@ -62,6 +62,9 @@ enum {
     DEC_MEMORY_RIP = 0x4af,
     SARW_MEMORY = 0x4b8,
     SARW_INDEXED_MEMORY = 0x4c0,
+    SARW_INDEXED_SCALE_2 = 0x4c8,
+    SARW_INDEXED_SCALE_4 = 0x4d0,
+    SARW_INDEXED_SCALE_8 = 0x4d8,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
     KERNEL_CS = 8,
@@ -161,7 +164,10 @@ static const uint8_t control_code[] = {
     [INC_MEMORY_RIP] = 0xff, 0x05, 0x79, 0x3b, 0x0f, 0x00, /* inc dword [rip+0xf3b79] */
     [DEC_MEMORY_RIP] = 0xff, 0x0d, 0x4b, 0x3b, 0x0f, 0x00  /* dec dword [rip+0xf3b4b] */,
     [SARW_MEMORY] = 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c, /* sar word [r12+0x1c],1 */
-    [SARW_INDEXED_MEMORY] = 0x66, 0x43, 0xd1, 0x7c, 0x2c, 0x1c /* sar word [r12+r13+0x1c],1 */
+    [SARW_INDEXED_MEMORY] = 0x66, 0x43, 0xd1, 0x7c, 0x2c, 0x1c, /* sar word [r12+r13+0x1c],1 */
+    [SARW_INDEXED_SCALE_2] = 0x66, 0x43, 0xd1, 0x7c, 0x6c, 0x1c, /* sar word [r12+r13*2+0x1c],1 */
+    [SARW_INDEXED_SCALE_4] = 0x66, 0x43, 0xd1, 0x7c, 0xac, 0x1c, /* sar word [r12+r13*4+0x1c],1 */
+    [SARW_INDEXED_SCALE_8] = 0x66, 0x43, 0xd1, 0x7c, 0xec, 0x1c  /* sar word [r12+r13*8+0x1c],1 */
 };
 
 static const uint8_t target_code[] = {0xb8, 0x11, 0x22, 0x33, 0x44, 0xf4};
@@ -3436,6 +3442,27 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0xc000)));
     assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
     assert(!memcmp(state.registers, indexed_before.registers, sizeof state.registers));
+
+    /* All architectural SIB scales must feed the same checked 16-bit RMW address. */
+    static const struct { unsigned scale; unsigned offset; } indexed_scales[] = {
+        {2, SARW_INDEXED_SCALE_2}, {4, SARW_INDEXED_SCALE_4}, {8, SARW_INDEXED_SCALE_8}
+    };
+    for (size_t sample = 0; sample < sizeof indexed_scales / sizeof indexed_scales[0]; ++sample) {
+        write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT64_C(0x8001));
+        write64(machine, leaf_address(DATA_VA), writable);
+        SkrX64SystemState scaled_before = before;
+        scaled_before.registers[12] = address - (UINT64_C(0x20) * indexed_scales[sample].scale) - 0x1c;
+        scaled_before.registers[13] = UINT64_C(0x20);
+        state = scaled_before;
+        state.rip = CODE_VA + indexed_scales[sample].offset;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + indexed_scales[sample].offset + 6);
+        assert(result.memory_address == address && result.memory_width == 2);
+        assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0xc000)));
+        assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
+        assert(!memcmp(state.registers, scaled_before.registers, sizeof state.registers));
+    }
 }
 
 static void verify_all(SkrX64RunMode mode) {
