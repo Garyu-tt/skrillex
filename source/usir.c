@@ -2,6 +2,7 @@
 #include "skrillex/usir.h"
 
 #include <limits.h>
+#include <stdint.h>
 #ifndef SKR_USIR_NO_HEAP
 #include <stdlib.h>
 #endif
@@ -105,6 +106,27 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
     if (instruction_capacity > SIZE_MAX / sizeof *instructions ||
         value_capacity > SIZE_MAX / sizeof *value_types)
         return USIR_STATUS_OUT_OF_MEMORY;
+    /* Borrowed typed arrays must satisfy their C alignment requirements. */
+    if ((instruction_capacity &&
+         (uintptr_t)instructions % _Alignof(UsirInstruction) != 0) ||
+        (value_capacity &&
+         (uintptr_t)value_types % _Alignof(UsirType) != 0))
+        return USIR_STATUS_INVALID_PROGRAM;
+    /* Reject address wrap and overlapping live storage before mutating program. */
+    const size_t instruction_bytes =
+        instruction_capacity * sizeof *instructions;
+    const size_t value_bytes = value_capacity * sizeof *value_types;
+    if (instruction_bytes && value_bytes) {
+        const uintptr_t instruction_start = (uintptr_t)instructions;
+        const uintptr_t value_start = (uintptr_t)value_types;
+        if (instruction_bytes > UINTPTR_MAX - instruction_start ||
+            value_bytes > UINTPTR_MAX - value_start)
+            return USIR_STATUS_INVALID_PROGRAM;
+        const uintptr_t instruction_end = instruction_start + instruction_bytes;
+        const uintptr_t value_end = value_start + value_bytes;
+        if (instruction_start < value_end && value_start < instruction_end)
+            return USIR_STATUS_INVALID_PROGRAM;
+    }
     usir_program_init(program);
     program->instructions = instructions;
     program->instruction_capacity = instruction_capacity;
