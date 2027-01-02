@@ -1,0 +1,31 @@
+name: ISA target-profile validation
+
+on:
+  push:
+    branches:
+      - fix/isa-unify-profile-string-validation-r01
+    paths:
+      - tools/isa/validate_target_profiles.py
+      - tests/isa/test_target_profiles.py
+      - isa/targets/**
+      - .github/workflows/isa-target-profile-validation.yml
+  pull_request:
+    paths:
+      - tools/isa/validate_target_profiles.py
+      - tests/isa/test_target_profiles.py
+      - isa/targets/**
+      - .github/workflows/isa-target-profile-validation.yml
+
+permissions:
+  contents: read
+
+jobs:
+  target-profiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run target-profile regression suite
+        run: make check-isa
