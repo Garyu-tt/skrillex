@@ -3424,17 +3424,18 @@ static void verify_sarw_memory(SkrX64RunMode mode) {
     /* REX.X extends the SIB index: R12 + R13 + disp8 must use the same RAM operand. */
     write64(machine, DATA_PA + DATA_OFFSET, sentinel | UINT64_C(0x8001));
     write64(machine, leaf_address(DATA_VA), writable);
-    state = before;
+    SkrX64State indexed_before = before;
+    indexed_before.registers[12] = address - UINT64_C(0x20) - 0x1c;
+    indexed_before.registers[13] = UINT64_C(0x20);
+    state = indexed_before;
     state.rip = CODE_VA + SARW_INDEXED_MEMORY;
-    state.registers[12] = address - 0x1c;
-    state.registers[13] = 0;
     assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
            SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + SARW_INDEXED_MEMORY + 6);
     assert(result.memory_address == address && result.memory_width == 2);
     assert(read64(machine, DATA_PA + DATA_OFFSET) == (sentinel | UINT64_C(0xc000)));
     assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
-    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(!memcmp(state.registers, indexed_before.registers, sizeof state.registers));
 }
 
 static void verify_all(SkrX64RunMode mode) {
