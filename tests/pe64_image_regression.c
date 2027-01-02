@@ -80,9 +80,9 @@ static void check_image(void) {
     file[CODE_OFFSET] ^= 0xff;
     assert(image.bytes[CODE_RVA] == sample_code[0]);
 
-    uint8_t *owned = image.bytes;
+    const SkrPe64Image before_failed_load = image;
     assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
-    assert(image.bytes == owned && image.base == image_base);
+    assert(!memcmp(&image, &before_failed_load, sizeof image));
     skr_pe64_free(&image);
     assert(!image.bytes && !image.size && !image.base && !image.entry &&
            !image.code_start && !image.code_size && !image.section_count &&
