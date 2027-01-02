@@ -309,16 +309,21 @@ static void borrowed_storage_alignment_fixture(void) {
            program.value_capacity == 0);
     usir_program_free(&program);
 
-    /* Each live range must be checked for uintptr_t wrap independently. */
+    /* Each aligned live range must be checked for uintptr_t wrap independently. */
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
     assert(usir_program_init_borrowed(
                &program,
-               (UsirInstruction *)(UINTPTR_MAX -
-                                   sizeof(UsirInstruction) / 2),
+               (UsirInstruction *)(UINTPTR_MAX &
+                   ~(uintptr_t)(_Alignof(UsirInstruction) - 1)),
                1, value_types, 0) == USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
     assert(usir_program_init_borrowed(
                &program, instructions, 0,
-               (UsirType *)(UINTPTR_MAX - sizeof(UsirType) / 2),
+               (UsirType *)(UINTPTR_MAX &
+                   ~(uintptr_t)(_Alignof(UsirType) - 1)),
                1) == USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
 
     assert(usir_program_init_borrowed(&program, instructions, 2,
                                       value_types, 2) == USIR_STATUS_OK);
