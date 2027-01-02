@@ -182,3 +182,18 @@ instructions, and the native block, hit, invalidation and memory counters.
 Native memory forms beyond the listed MOV subset, guest exception delivery,
 cross-block linking, native SIMD/x87 and physical Switch verification remain
 open.
+
+
+## Caller-owned USIR program storage
+
+`usir_program_init_borrowed()` initializes a program over two caller-owned arrays: instruction storage and value-type storage. Treat the following as the lifetime and ownership contract:
+
+- Both arrays must be empty, writable, and non-overlapping when initialization begins.
+- Both arrays must remain alive and at stable addresses until the program is freed or otherwise no longer used.
+- A borrowed array must not be shared with another live `UsirProgram`, and the caller must not mutate it while the program is in use.
+- `usir_program_reset()` clears the program while retaining the borrowed buffers and their capacities.
+- `usir_program_free()` resets the program but does not release caller-owned memory.
+- Emission beyond either declared capacity fails; the borrowed path does not grow either buffer.
+- A failed initialization must leave the destination program unchanged. Initialize only a new or already-freed program.
+
+These are caller obligations, not a claim that arbitrary overlapping or concurrently-mutated buffers are made safe by the API. Keep storage ownership explicit at the call site and use separate backing arrays for each live program. The public declarations in `include/skrillex/usir.h` remain the authoritative API signature.
