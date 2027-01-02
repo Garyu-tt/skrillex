@@ -893,6 +893,17 @@ static void check_malformed_images(void) {
     }
 }
 
+static void check_maximum_image_budget(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    put_le(file + OPTIONAL + 56, SKR_PE64_MAX_IMAGE_BYTES, 4);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.bytes && image.size == SKR_PE64_MAX_IMAGE_BYTES);
+    assert(image.sections[0].bytes == image.bytes + CODE_RVA);
+    skr_pe64_free(&image);
+}
+
 static void check_truncation(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -921,6 +932,7 @@ int main(void) {
     check_exception_directory();
     check_build_id();
     check_malformed_images();
+    check_maximum_image_budget();
     check_truncation();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");
     return 0;
