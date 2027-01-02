@@ -116,12 +116,13 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
     const size_t instruction_bytes =
         instruction_capacity * sizeof *instructions;
     const size_t value_bytes = value_capacity * sizeof *value_types;
+    const uintptr_t instruction_start = (uintptr_t)instructions;
+    const uintptr_t value_start = (uintptr_t)value_types;
+    if ((instruction_bytes &&
+         instruction_bytes > UINTPTR_MAX - instruction_start) ||
+        (value_bytes && value_bytes > UINTPTR_MAX - value_start))
+        return USIR_STATUS_INVALID_PROGRAM;
     if (instruction_bytes && value_bytes) {
-        const uintptr_t instruction_start = (uintptr_t)instructions;
-        const uintptr_t value_start = (uintptr_t)value_types;
-        if (instruction_bytes > UINTPTR_MAX - instruction_start ||
-            value_bytes > UINTPTR_MAX - value_start)
-            return USIR_STATUS_INVALID_PROGRAM;
         const uintptr_t instruction_end = instruction_start + instruction_bytes;
         const uintptr_t value_end = value_start + value_bytes;
         if (instruction_start < value_end && value_start < instruction_end)
