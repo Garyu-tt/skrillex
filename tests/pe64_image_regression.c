@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 enum {
     PE = 0x80,
@@ -905,6 +906,19 @@ static void check_truncation(void) {
     assert(!image.bytes);
 }
 
+
+static void check_exact_maximum_file_budget(void) {
+    uint8_t *file = malloc(SKR_PE64_MAX_FILE_BYTES);
+    assert(file);
+    make_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES, &image) == SKR_PE64_OK);
+    assert(image.bytes && image.size == IMAGE_SIZE);
+    assert(image.entry == image_base + CODE_RVA + 1);
+    skr_pe64_free(&image);
+    free(file);
+}
+
 int main(void) {
     check_image();
     check_zero_fill_and_top_of_address_space();
@@ -922,6 +936,7 @@ int main(void) {
     check_build_id();
     check_malformed_images();
     check_truncation();
+    check_exact_maximum_file_budget();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");
     return 0;
 }
