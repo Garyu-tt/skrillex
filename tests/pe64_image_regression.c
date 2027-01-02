@@ -893,6 +893,21 @@ static void check_malformed_images(void) {
     }
 }
 
+static void check_failure_preserves_output(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    SkrPe64Image image, expected;
+    memset(&image, 0xa5, sizeof image);
+    expected = image;
+    assert(skr_pe64_load(NULL, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
+    assert(memcmp(&image, &expected, sizeof image) == 0);
+    assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES + 1u, &image) == SKR_PE64_UNSUPPORTED);
+    assert(memcmp(&image, &expected, sizeof image) == 0);
+    file[0] = 0;
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(memcmp(&image, &expected, sizeof image) == 0);
+}
+
 static void check_truncation(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -922,6 +937,7 @@ int main(void) {
     check_build_id();
     check_malformed_images();
     check_truncation();
+    check_failure_preserves_output();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");
     return 0;
 }
