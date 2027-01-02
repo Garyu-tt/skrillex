@@ -73,7 +73,7 @@ def load(path: Path):
         raise ValueError(f"{path}: top-level keys differ: missing={sorted(required-set(value))}, extra={sorted(set(value)-required)}")
     if (type(value["schema_version"]) is not int or value["schema_version"] != 1 or not _canonical_identifier(value["profile_id"])):
         raise ValueError(f"{path}: invalid schema version or profile id")
-    if not isinstance(value["status"], str) or not value["status"].strip():
+    if not _canonical_identifier(value["status"]):
         raise ValueError(f"{path}: status must be a non-empty string")
     source = value["source_isa"]
     if not isinstance(source, dict):
@@ -91,11 +91,11 @@ def load(path: Path):
     if not isinstance(target, dict):
         raise ValueError(f"{path}: target_cpu must be an object")
     for key in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
-        if not isinstance(target.get(key), str) or not target[key].strip():
+        if not _canonical_identifier(target.get(key)):
             raise ValueError(f"{path}: target_cpu.{key} is required")
     for key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
         items = target.get(key)
-        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() or item != item.strip() for item in items):
+        if not isinstance(items, list) or any(not _canonical_identifier(item) for item in items):
             raise ValueError(f"{path}: target_cpu.{key} must be a string list")
         if len(items) != len(set(items)):
             raise ValueError(f"{path}: duplicate target_cpu.{key} entries")
@@ -114,12 +114,11 @@ def load(path: Path):
     evidence = probe.get("evidence")
     if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
         raise ValueError(f"{path}: invalid hardware probe status")
-    if (not isinstance(device, str) or not device.strip() or device != device.strip() or
-            any(unicodedata.category(char) in {"Cc", "Cf"} for char in device)):
+    if not _canonical_identifier(device):
         raise ValueError(f"{path}: hardware probe device must be a canonical non-empty string")
     if (not isinstance(evidence, list) or
             any(not isinstance(item, str) or not item.strip() or item != item.strip() or
-                any(unicodedata.category(char) in {"Cc", "Cf"} for char in item) for item in evidence)):
+                not _canonical_identifier(item) for item in evidence)):
         raise ValueError(f"{path}: hardware probe evidence must contain canonical non-empty strings")
     policy = value["policy"]
     if not isinstance(policy, dict):
