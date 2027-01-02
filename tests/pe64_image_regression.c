@@ -899,6 +899,10 @@ static void check_failure_preserves_output(void) {
     SkrPe64Image image, expected;
     memset(&image, 0, sizeof image);
     expected = image;
+    for (size_t size = 0; size < sizeof file; ++size) {
+        assert(skr_pe64_load(file, size, &image) == SKR_PE64_INVALID_FORMAT);
+        assert(memcmp(&image, &expected, sizeof image) == 0);
+    }
     assert(skr_pe64_load(NULL, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
     assert(memcmp(&image, &expected, sizeof image) == 0);
     assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES + 1u, &image) == SKR_PE64_UNSUPPORTED);
