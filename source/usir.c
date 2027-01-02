@@ -128,6 +128,17 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
         if (instruction_start < value_end && value_start < instruction_end)
             return USIR_STATUS_INVALID_PROGRAM;
     }
+    /* The descriptor is live state too: borrowed buffers must not alias it,
+     * because initialization clears the descriptor before publishing them. */
+    const uintptr_t program_start = (uintptr_t)program;
+    if (sizeof *program > UINTPTR_MAX - program_start)
+        return USIR_STATUS_INVALID_PROGRAM;
+    const uintptr_t program_end = program_start + sizeof *program;
+    if ((instruction_bytes && instruction_start < program_end &&
+         program_start < instruction_start + instruction_bytes) ||
+        (value_bytes && value_start < program_end &&
+         program_start < value_start + value_bytes))
+        return USIR_STATUS_INVALID_PROGRAM;
     usir_program_init(program);
     program->instructions = instructions;
     program->instruction_capacity = instruction_capacity;
