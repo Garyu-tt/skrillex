@@ -258,7 +258,17 @@ accepted_brackets_inside_string()
 accepted_escaped_quote_and_brackets_inside_string()
 accepted_even_backslash_run_before_quote()
 accepted_mixed_nesting()
+def accepted_non_bmp_unicode_scalars():
+    value = copy.deepcopy(BASE)
+    value["profile_id"] = "tegra-🚀-x1"
+    value["source_isa"]["catalog"] = "x86-🚀-catalog"
+    value["source_isa"]["catalog_revision"] = "rev-🚀-1"
+    value["hardware_probe"]["device"] = "Nintendo Switch 🚀"
+    accepted("non-bmp-unicode-scalars", value)
+
+
 accepted_backslash_parity_matrix()
+accepted_non_bmp_unicode_scalars()
 rejected_nesting_scan("mismatched-nesting-delimiters", "[{]}")
 rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
