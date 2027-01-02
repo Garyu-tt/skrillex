@@ -903,6 +903,21 @@ static void check_truncation(void) {
     assert(skr_pe64_load(file, sizeof file, NULL) == SKR_PE64_INVALID_ARGUMENT);
     assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES + 1u, &image) == SKR_PE64_UNSUPPORTED);
     assert(!image.bytes);
+
+    SkrPe64Image sentinel = {
+        .size = 17,
+        .base = UINT64_C(0x12345000),
+        .entry = UINT64_C(0x12345678),
+        .code_start = UINT64_C(0x12345100),
+        .code_size = 9,
+        .section_count = 1,
+        .sections = {{.base = UINT64_C(0x12345000), .size = 17,
+                      .file_size = 9, .permissions = SKR_PE64_SECTION_READ}}
+    };
+    SkrPe64Image before;
+    memcpy(&before, &sentinel, sizeof before);
+    assert(skr_pe64_load(file, SIZE_MAX, &sentinel) == SKR_PE64_UNSUPPORTED);
+    assert(!memcmp(&sentinel, &before, sizeof sentinel));
 }
 
 int main(void) {
