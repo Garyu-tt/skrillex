@@ -301,6 +301,25 @@ static void borrowed_storage_alignment_fixture(void) {
            USIR_STATUS_INVALID_PROGRAM);
     assert(memcmp(&program, &untouched, sizeof program) == 0);
 
+    /* A zero-capacity region is never dereferenced and needs no alignment. */
+    assert(usir_program_init_borrowed(
+               &program, (UsirInstruction *)(uintptr_t)1, 0,
+               (UsirType *)(uintptr_t)3, 0) == USIR_STATUS_OK);
+    assert(program.caller_storage && program.instruction_capacity == 0 &&
+           program.value_capacity == 0);
+    usir_program_free(&program);
+
+    /* Each live range must be checked for uintptr_t wrap independently. */
+    assert(usir_program_init_borrowed(
+               &program,
+               (UsirInstruction *)(UINTPTR_MAX -
+                                   sizeof(UsirInstruction) / 2),
+               1, value_types, 0) == USIR_STATUS_INVALID_PROGRAM);
+    assert(usir_program_init_borrowed(
+               &program, instructions, 0,
+               (UsirType *)(UINTPTR_MAX - sizeof(UsirType) / 2),
+               1) == USIR_STATUS_INVALID_PROGRAM);
+
     assert(usir_program_init_borrowed(&program, instructions, 2,
                                       value_types, 2) == USIR_STATUS_OK);
     assert(program.caller_storage && program.instructions == instructions &&
