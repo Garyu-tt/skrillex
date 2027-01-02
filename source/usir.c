@@ -105,6 +105,30 @@ UsirStatus usir_program_init_borrowed(UsirProgram *program,
     if (instruction_capacity > SIZE_MAX / sizeof *instructions ||
         value_capacity > SIZE_MAX / sizeof *value_types)
         return USIR_STATUS_OUT_OF_MEMORY;
+    /* Validate each nonempty range independently, even when the other
+     * borrowed array has zero capacity. Only then compare two live ranges. */
+    const size_t instruction_bytes =
+        instruction_capacity * sizeof *instructions;
+    const size_t value_bytes = value_capacity * sizeof *value_types;
+    uintptr_t instruction_start = 0;
+    uintptr_t instruction_end = 0;
+    uintptr_t value_start = 0;
+    uintptr_t value_end = 0;
+    if (instruction_bytes) {
+        instruction_start = (uintptr_t)instructions;
+        if (instruction_bytes > UINTPTR_MAX - instruction_start)
+            return USIR_STATUS_INVALID_PROGRAM;
+        instruction_end = instruction_start + instruction_bytes;
+    }
+    if (value_bytes) {
+        value_start = (uintptr_t)value_types;
+        if (value_bytes > UINTPTR_MAX - value_start)
+            return USIR_STATUS_INVALID_PROGRAM;
+        value_end = value_start + value_bytes;
+    }
+    if (instruction_bytes && value_bytes &&
+        instruction_start < value_end && value_start < instruction_end)
+        return USIR_STATUS_INVALID_PROGRAM;
     usir_program_init(program);
     program->instructions = instructions;
     program->instruction_capacity = instruction_capacity;
