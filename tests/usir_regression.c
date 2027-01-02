@@ -275,6 +275,22 @@ static void portable_signed_integer_fixture(void) {
 
 static void validation_boundary_fixture(void) {
     char error[192];
+
+    /* Scalar integer widths must stay within the executor's 1..64-bit domain. */
+    for (unsigned width_case = 0; width_case < 2; ++width_case) {
+        const unsigned width = width_case ? 65u : 0u;
+        UsirProgram invalid_width;
+        usir_program_init(&invalid_width);
+        UsirType invalid_type = usir_type_integer(width);
+        UsirValue invalid_value = usir_emit_value(
+            &invalid_width, USIR_OP_CONSTANT, invalid_type, NULL, 0, 1, 0);
+        assert(invalid_value != 0);
+        assert(usir_emit_effect(&invalid_width, USIR_OP_RETURN,
+                                &invalid_value, 1, 0, 0) == USIR_STATUS_OK);
+        assert(usir_validate(&invalid_width, error, sizeof error) ==
+               USIR_STATUS_INVALID_PROGRAM);
+        usir_program_free(&invalid_width);
+    }
     UsirProgram malformed;
     memset(&malformed, 0, sizeof malformed);
     malformed.instruction_count = 1;
