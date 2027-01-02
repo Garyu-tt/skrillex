@@ -167,6 +167,20 @@ int main(void) {
     skr_linux_direct_progress_encode(second, 1, &progress);
     assert(skr_linux_direct_progress_newer(first, second));
 
+    /* RFC-1982-style serial ordering has no ordering at exactly half-range. */
+    skr_linux_direct_progress_encode(first, 100, &progress);
+    skr_linux_direct_progress_encode(second, UINT32_C(0x80000064), &progress);
+    assert(skr_linux_direct_progress_valid(first));
+    assert(skr_linux_direct_progress_valid(second));
+    assert(!skr_linux_direct_progress_newer(first, second));
+    assert(!skr_linux_direct_progress_newer(second, first));
+
+    /* A CRC-valid record with an unknown phase is still semantically invalid. */
+    memcpy(second, first, sizeof second);
+    second[2] = (second[2] & UINT32_C(0xffffff00)) | UINT32_C(0x7f);
+    second[7] = skr_linux_direct_report_crc32c(second, 7);
+    assert(!skr_linux_direct_progress_valid(second));
+
     skr_linux_direct_progress_encode(first, 0, &progress);
     for (unsigned word = 0; word < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++word)
         assert(first[word] == 0);
