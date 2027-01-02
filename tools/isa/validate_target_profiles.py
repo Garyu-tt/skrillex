@@ -13,6 +13,11 @@ def _canonical_identifier(value):
             not any(unicodedata.category(char) in {"Cc", "Cf", "Cs"} for char in value))
 
 
+def _require_exact_keys(value, expected, field):
+    if set(value) != set(expected):
+        raise ValueError(f"{field}: keys differ: missing={sorted(set(expected)-set(value))}, extra={sorted(set(value)-set(expected))}")
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -78,6 +83,7 @@ def load(path: Path):
     source = value["source_isa"]
     if not isinstance(source, dict):
         raise ValueError(f"{path}: source_isa must be an object")
+    _require_exact_keys(source, {"architecture", "catalog_scope", "catalog", "catalog_revision", "coverage_complete"}, f"{path}: source_isa")
     catalog_scope = source.get("catalog_scope")
     if (source.get("architecture") != "x86-64" or
             not isinstance(catalog_scope, str) or catalog_scope not in {"base", "all"}):
@@ -90,6 +96,7 @@ def load(path: Path):
     target = value["target_cpu"]
     if not isinstance(target, dict):
         raise ValueError(f"{path}: target_cpu must be an object")
+    _require_exact_keys(target, {"vendor", "microarchitecture", "soc", "architecture", "execution_state", "required_extensions", "enabled_optional_extensions", "excluded_extensions"}, f"{path}: target_cpu")
     for key in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
         if not _canonical_identifier(target.get(key)):
             raise ValueError(f"{path}: target_cpu.{key} is required")
@@ -109,6 +116,7 @@ def load(path: Path):
     probe = value["hardware_probe"]
     if not isinstance(probe, dict):
         raise ValueError(f"{path}: hardware_probe must be an object")
+    _require_exact_keys(probe, {"status", "device", "evidence"}, f"{path}: hardware_probe")
     probe_status = probe.get("status")
     device = probe.get("device")
     evidence = probe.get("evidence")
@@ -123,6 +131,7 @@ def load(path: Path):
     policy = value["policy"]
     if not isinstance(policy, dict):
         raise ValueError(f"{path}: policy must be an object")
+    _require_exact_keys(policy, {"unknown_features", "later_architecture_extensions", "physical_support_claim"}, f"{path}: policy")
     if policy.get("unknown_features") != "disabled" or policy.get("physical_support_claim") is not (probe["status"] == "passed"):
         raise ValueError(f"{path}: policy must not claim unprobed physical support")
     if probe["status"] != "passed" and target["enabled_optional_extensions"]:
