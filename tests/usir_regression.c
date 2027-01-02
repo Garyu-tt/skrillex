@@ -273,6 +273,22 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void borrowed_storage_descriptor_overlap_fixture(void) {
+    UsirProgram program, untouched;
+    uintptr_t inside = (uintptr_t)&program;
+    const uintptr_t end = inside + sizeof program;
+    while (inside < end &&
+           inside % _Alignof(UsirInstruction) != 0)
+        ++inside;
+    assert(inside < end);
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
+    assert(usir_program_init_borrowed(
+               &program, (UsirInstruction *)inside, 1, NULL, 0) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+}
+
 static void borrowed_storage_alignment_fixture(void) {
     UsirProgram program, untouched;
     UsirInstruction instructions[2] = {{0}};
@@ -901,6 +917,7 @@ int main(void) {
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
     borrowed_storage_alignment_fixture();
+    borrowed_storage_descriptor_overlap_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
