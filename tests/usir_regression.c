@@ -279,8 +279,8 @@ static void borrowed_range_end_overflow_fixture(void) {
     memset(&program, 0xa5, sizeof program);
     memcpy(&untouched, &program, sizeof program);
 
-    UsirInstruction *instruction_end_overflow =
-        (UsirInstruction *)(uintptr_t)(UINTPTR_MAX - sizeof(UsirInstruction) + 1u);
+    UsirInstruction *instruction_end_overflow = (UsirInstruction *)(uintptr_t)(
+        UINTPTR_MAX - sizeof(UsirInstruction) + 1u);
     UsirStatus instruction_status =
         usir_program_init_borrowed(&program, instruction_end_overflow, 1,
                                    NULL, 0);
@@ -288,8 +288,8 @@ static void borrowed_range_end_overflow_fixture(void) {
     assert(memcmp(&program, &untouched, sizeof program) == 0);
     (void)instruction_status;
 
-    UsirType *value_end_overflow =
-        (UsirType *)(uintptr_t)(UINTPTR_MAX - sizeof(UsirType) + 1u);
+    UsirType *value_end_overflow = (UsirType *)(uintptr_t)(
+        UINTPTR_MAX - sizeof(UsirType) + 1u);
     UsirStatus value_status =
         usir_program_init_borrowed(&program, NULL, 0, value_end_overflow, 1);
     assert(value_status == USIR_STATUS_INVALID_PROGRAM);
