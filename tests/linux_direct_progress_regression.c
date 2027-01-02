@@ -198,6 +198,27 @@ int main(void) {
     for (unsigned word = 0; word < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++word)
         assert(first[word] == 0);
 
+    /* A counter regression (including size_t wrap) must fail closed and
+     * must not move the saved watermark backwards. */
+    SkrX64ProgressSchedule regressed = {
+        .last_instructions = 16384,
+        .last_loop_iterations = 2048
+    };
+    assert(!skr_x64_progress_due(&regressed, 16383, 2048, 1, 1));
+    assert(regressed.last_instructions == 16384);
+    assert(regressed.last_loop_iterations == 2048);
+    assert(!skr_x64_progress_due(&regressed, 16384, 2047, 1, 1));
+    assert(regressed.last_instructions == 16384);
+    assert(regressed.last_loop_iterations == 2048);
+
+    SkrX64ProgressSchedule wrapped = {
+        .last_instructions = (size_t)-1,
+        .last_loop_iterations = (size_t)-1
+    };
+    assert(!skr_x64_progress_due(&wrapped, 0, 0, 1, 1));
+    assert(wrapped.last_instructions == (size_t)-1);
+    assert(wrapped.last_loop_iterations == (size_t)-1);
+
     puts("Linux direct progress journal and dual runner cadence: PASS");
     return 0;
 }
