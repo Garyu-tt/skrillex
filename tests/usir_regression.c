@@ -7,6 +7,8 @@
 #include "skrillex/x86_lift.h"
 
 #include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 
 static uint64_t flag_bit(UsirFlag flag) { return UINT64_C(1) << flag; }
@@ -271,6 +273,38 @@ static void portable_signed_integer_fixture(void) {
     assert(execute_binary_value(USIR_OP_ICMP_SLT, 64, UINT64_MAX, 0) == 1);
     assert(execute_binary_value(USIR_OP_ICMP_SLT, 64, 0,
                                 UINT64_C(0x8000000000000000)) == 0);
+}
+
+static void borrowed_storage_alignment_fixture(void) {
+    union {
+        max_align_t alignment;
+        unsigned char bytes[sizeof(UsirInstruction) * 2 +
+                            _Alignof(UsirInstruction) +
+                            sizeof(UsirType) * 2 + _Alignof(UsirType)];
+    } storage;
+    UsirInstruction *misaligned_instructions =
+        (UsirInstruction *)((uintptr_t)storage.bytes + 1u);
+    UsirType *misaligned_values =
+        (UsirType *)((uintptr_t)storage.bytes + sizeof storage.bytes / 2u + 1u);
+    UsirProgram program, before;
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&before, &program, sizeof program);
+    assert(usir_program_init_borrowed(&program, misaligned_instructions, 1,
+                                      NULL, 0) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &before, sizeof program) == 0);
+    assert(usir_program_init_borrowed(&program, NULL, 0,
+                                      misaligned_values, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &before, sizeof program) == 0);
+
+    UsirInstruction instructions[2] = {{0}};
+    UsirType values[2] = {{0}};
+    assert(usir_program_init_borrowed(&program, instructions, 2,
+                                      values, 2) == USIR_STATUS_OK);
+    assert(program.caller_storage && program.instructions == instructions &&
+           program.value_types == values);
+    usir_program_free(&program);
 }
 
 static void validation_boundary_fixture(void) {
