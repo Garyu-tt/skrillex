@@ -273,6 +273,36 @@ static void portable_signed_integer_fixture(void) {
                                 UINT64_C(0x8000000000000000)) == 0);
 }
 
+static void borrowed_storage_alignment_fixture(void) {
+    UsirProgram program;
+    UsirProgram untouched;
+    UsirType values[2] = {{0}};
+    union {
+        max_align_t alignment;
+        unsigned char bytes[sizeof(UsirInstruction) * 2 + 1];
+    } storage;
+    memset(&program, 0xa5, sizeof program);
+    memcpy(&untouched, &program, sizeof program);
+
+    UsirInstruction *misaligned_instructions =
+        (UsirInstruction *)(void *)(storage.bytes + 1);
+    assert(usir_program_init_borrowed(&program, misaligned_instructions, 1,
+                                      values, 2) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    UsirInstruction instructions[2] = {{0}};
+    UsirType *misaligned_values = (UsirType *)(void *)(storage.bytes + 1);
+    assert(usir_program_init_borrowed(&program, instructions, 2,
+                                      misaligned_values, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(memcmp(&program, &untouched, sizeof program) == 0);
+
+    assert(usir_program_init_borrowed(&program, instructions, 2,
+                                      values, 2) == USIR_STATUS_OK);
+    usir_program_free(&program);
+}
+
 static void validation_boundary_fixture(void) {
     char error[192];
     UsirProgram malformed;
@@ -841,6 +871,7 @@ int main(void) {
     prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
+    borrowed_storage_alignment_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
