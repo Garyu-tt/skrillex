@@ -98,7 +98,7 @@ static void runner_observer_parity(void) {
         &parity_observed.state, 64, SKR_X64_RUN_REFERENCE, &observed_result);
     assert(plain_status == observed_status);
     assert(plain_status == SKR_X64_RUN_HALTED);
-    assert(transcript.count > 0);
+    assert(transcript.count >= 4);
     assert(!memcmp(&plain_result, &observed_result, sizeof plain_result));
     assert(!memcmp(&parity_plain.state, &parity_observed.state,
                    sizeof parity_plain.state));
