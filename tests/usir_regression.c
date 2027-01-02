@@ -275,16 +275,16 @@ static void portable_signed_integer_fixture(void) {
 
 static void borrowed_storage_descriptor_overlap_fixture(void) {
     UsirProgram program, untouched;
-    uintptr_t inside = (uintptr_t)&program;
-    const uintptr_t end = inside + sizeof program;
+    unsigned char *inside = (unsigned char *)&program;
+    unsigned char *end = inside + sizeof program;
     while (inside < end &&
-           inside % _Alignof(UsirInstruction) != 0)
+           (uintptr_t)inside % _Alignof(UsirInstruction) != 0)
         ++inside;
     assert(inside < end);
     memset(&program, 0xa5, sizeof program);
     memcpy(&untouched, &program, sizeof program);
     assert(usir_program_init_borrowed(
-               &program, (UsirInstruction *)inside, 1, NULL, 0) ==
+               &program, (UsirInstruction *)(void *)inside, 1, NULL, 0) ==
            USIR_STATUS_INVALID_PROGRAM);
     assert(memcmp(&program, &untouched, sizeof program) == 0);
 }
