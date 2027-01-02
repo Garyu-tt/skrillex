@@ -903,6 +903,10 @@ static void check_truncation(void) {
     assert(skr_pe64_load(file, sizeof file, NULL) == SKR_PE64_INVALID_ARGUMENT);
     assert(skr_pe64_load(file, SKR_PE64_MAX_FILE_BYTES + 1u, &image) == SKR_PE64_UNSUPPORTED);
     assert(!image.bytes);
+
+    const SkrPe64Image empty = {0};
+    assert(skr_pe64_load(file, SIZE_MAX, &image) == SKR_PE64_UNSUPPORTED);
+    assert(memcmp(&image, &empty, sizeof image) == 0);
 }
 
 int main(void) {
