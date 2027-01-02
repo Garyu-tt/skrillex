@@ -92,3 +92,14 @@ baseline и приём доказательств. Это результаты �
 ревизии, а не приёмка полного CPU-контракта. Детальные границы остаются в
 заметках по интеграции CPU и покрытию x87. На момент аудита опубликованных
 релизов не было; актуальное состояние показывает страница релизов.
+
+## Active translation workstreams — 2 January 2027
+
+The following items are open review work, not capabilities of the default branch. Their PRs remain Draft; this ledger does not claim independent approval or merge readiness.
+
+| Workstream | Current evidence | Boundary |
+| --- | --- | --- |
+| USIR borrowed storage | [#2197](https://github.com/Garyu-tt/skrillex/pull/2197) proposes disjoint-range validation; [#2196](https://github.com/Garyu-tt/skrillex/pull/2196) adds initialization-boundary coverage. | Exact-head Universal and Factory Evidence Intake must be checked independently; Sourcery is not used as approval. |
+| SARW16 memory lift | [#2187](https://github.com/Garyu-tt/skrillex/pull/2187) records a positive-capacity lift regression on a separate workstream. | A non-empty USIR program alone is not proof that the intended SARW load/shift/store sequence was emitted or executed. |
+
+No physical Switch qualification, general x86-64 compatibility, or default-branch support is implied by these drafts. The original status snapshot above remains the historical default-branch evidence; this section records the separate review queue only.
