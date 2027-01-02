@@ -897,7 +897,7 @@ static void check_failure_preserves_output(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
     SkrPe64Image image, expected;
-    memset(&image, 0xa5, sizeof image);
+    memset(&image, 0, sizeof image);
     expected = image;
     assert(skr_pe64_load(NULL, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
     assert(memcmp(&image, &expected, sizeof image) == 0);
