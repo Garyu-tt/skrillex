@@ -1,0 +1,21 @@
+name: USIR borrowed storage regression
+on:
+  push:
+    branches:
+      - fix/usir-borrowed-alignment-main-r01
+    paths:
+      - 'source/usir.c'
+      - 'tests/usir_regression.c'
+      - '.github/workflows/usir-borrowed-alignment.yml'
+  pull_request:
+    paths:
+      - 'source/usir.c'
+      - 'tests/usir_regression.c'
+      - '.github/workflows/usir-borrowed-alignment.yml'
+jobs:
+  host-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run host regression suite
+        run: make check
